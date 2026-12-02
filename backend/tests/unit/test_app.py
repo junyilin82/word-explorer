@@ -1,0 +1,332 @@
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from vocab.app import create_app
+from vocab.grading import Grade, GradingUnavailableError
+from vocab.words import load_word_bank
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 2, 16, 0)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+class FakeGrader:
+    def __init__(self) -> None:
+        self.grade_to_return = Grade(score=2, feedback="Great job!")
+        self.fail = False
+        self.calls: list[tuple[str, str, str]] = []
+
+    def grade(self, prompt: str, rubric: str, response: str) -> Grade:
+        self.calls.append((prompt, rubric, response))
+        if self.fail:
+            raise GradingUnavailableError
+        return self.grade_to_return
+
+
+PIN = "2468"
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def grader() -> FakeGrader:
+    return FakeGrader()
+
+
+@pytest.fixture
+def client(tmp_path: Path, grader: FakeGrader, clock: Clock) -> TestClient:
+    app = create_app(tmp_path / "test.db", grader=grader, parent_pin=PIN, clock=clock)
+    return TestClient(app)
+
+
+def _questions(client: TestClient, kind: str) -> list[dict[str, Any]]:
+    questions = client.get("/api/today").json()["questions"]
+    return [q for q in questions if q["kind"] == kind]
+
+
+def _respond(client: TestClient, qid: int, text: str = "Yes, because...") -> Any:
+    return client.post(f"/api/questions/{qid}/respond", json={"response": text})
+
+
+def test_today_has_three_words_and_hides_answers(client: TestClient) -> None:
+    body = client.get("/api/today").json()
+    assert body["day"] == "2026-12-02"
+    assert len(body["words"]) == 3
+    assert len(body["questions"]) == 16
+    assert all(q["answer"] is None for q in body["questions"])
+    assert body["completed"] is False
+
+
+def test_today_has_evaluate_and_create_written_questions(client: TestClient) -> None:
+    levels = [q["level"] for q in _questions(client, "written")]
+    assert levels == ["evaluate"] * 3 + ["create"]
+
+
+def test_rubric_is_not_sent_to_the_browser(client: TestClient) -> None:
+    assert "rubric" not in _questions(client, "written")[0]
+
+
+def test_today_is_stable_within_a_day(client: TestClient) -> None:
+    assert client.get("/api/today").json() == client.get("/api/today").json()
+
+
+def test_next_day_brings_new_words(client: TestClient, clock: Clock) -> None:
+    first = {w["word"] for w in client.get("/api/today").json()["words"]}
+    clock.now = datetime(2026, 12, 3, 16, 0)
+    second = {w["word"] for w in client.get("/api/today").json()["words"]}
+    assert first.isdisjoint(second)
+
+
+def test_answer_reports_correctness_and_reveals_answer(client: TestClient) -> None:
+    question = _questions(client, "choice")[0]
+    body = client.post(
+        f"/api/questions/{question['id']}/answer", json={"choice": 1}
+    ).json()
+    assert body["chosen"] == 1
+    assert body["correct"] == (body["answer"] == 1)
+
+
+def test_question_can_only_be_answered_once(client: TestClient) -> None:
+    qid = _questions(client, "choice")[0]["id"]
+    client.post(f"/api/questions/{qid}/answer", json={"choice": 0})
+    second = client.post(f"/api/questions/{qid}/answer", json={"choice": 1})
+    assert second.status_code == 409
+
+
+def test_unknown_question_is_404(client: TestClient) -> None:
+    response = client.post("/api/questions/999/answer", json={"choice": 0})
+    assert response.status_code == 404
+
+
+def test_out_of_range_choice_is_422(client: TestClient) -> None:
+    qid = _questions(client, "choice")[0]["id"]
+    response = client.post(f"/api/questions/{qid}/answer", json={"choice": 9})
+    assert response.status_code == 422
+
+
+def test_respond_stores_ai_feedback(client: TestClient, grader: FakeGrader) -> None:
+    question = _questions(client, "written")[0]
+    body = _respond(
+        client, question["id"], "  No, cakes can't feel unwilling.  "
+    ).json()
+    assert body["response"] == "No, cakes can't feel unwilling."
+    assert body["feedback"] == "Great job!"
+    assert body["score"] == 2
+    assert body["correct"] is True
+    prompt, rubric, response = grader.calls[0]
+    assert prompt == question["prompt"]
+    assert rubric
+    assert response == "No, cakes can't feel unwilling."
+
+
+def test_score_zero_is_not_correct(client: TestClient, grader: FakeGrader) -> None:
+    grader.grade_to_return = Grade(score=0, feedback="Try again!")
+    body = _respond(client, _questions(client, "written")[0]["id"]).json()
+    assert body["correct"] is False
+
+
+def test_written_question_can_only_be_answered_once(client: TestClient) -> None:
+    qid = _questions(client, "written")[0]["id"]
+    _respond(client, qid)
+    assert _respond(client, qid).status_code == 409
+
+
+def test_respond_rejects_blank_and_too_long_answers(client: TestClient) -> None:
+    qid = _questions(client, "written")[0]["id"]
+    assert _respond(client, qid, "").status_code == 422
+    assert _respond(client, qid, "x" * 601).status_code == 422
+
+
+def test_answer_types_must_match_question_kind(client: TestClient) -> None:
+    choice_id = _questions(client, "choice")[0]["id"]
+    written_id = _questions(client, "written")[0]["id"]
+    assert _respond(client, choice_id).status_code == 422
+    response = client.post(f"/api/questions/{written_id}/answer", json={"choice": 0})
+    assert response.status_code == 422
+
+
+def test_grader_outage_is_503_and_allows_retry(
+    client: TestClient, grader: FakeGrader
+) -> None:
+    qid = _questions(client, "written")[0]["id"]
+    grader.fail = True
+    assert _respond(client, qid).status_code == 503
+    grader.fail = False
+    assert _respond(client, qid).status_code == 200
+
+
+def test_progress_starts_empty(client: TestClient) -> None:
+    body = client.get("/api/progress").json()
+    assert body == {"xp": 0, "streak": 0, "words_learned": 0, "grade": 4}
+
+
+def test_finishing_all_questions_completes_the_day(
+    client: TestClient, grader: FakeGrader
+) -> None:
+    grader.grade_to_return = Grade(score=1, feedback="Nice try!")
+    correct = 0
+    for q in _questions(client, "choice"):
+        result = client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
+        correct += result.json()["correct"]
+    assert client.get("/api/today").json()["completed"] is False
+
+    written = _questions(client, "written")
+    for q in written:
+        _respond(client, q["id"])
+
+    assert client.get("/api/today").json()["completed"] is True
+    assert client.get("/api/progress").json() == {
+        "xp": (correct + len(written)) * 10,
+        "streak": 1,
+        "words_learned": 3,
+        "grade": 4,
+    }
+
+
+def test_lesson_a_week_later_starts_with_a_warmup(
+    client: TestClient, clock: Clock
+) -> None:
+    first = {w["word"] for w in client.get("/api/today").json()["words"]}
+    clock.now = datetime(2026, 12, 9, 16, 0)
+    questions = client.get("/api/today").json()["questions"]
+    assert "Warm-up" in questions[0]["prompt"]
+    assert questions[0]["word"] in first
+    assert len(questions) == 17
+
+
+SATURDAY = datetime(2026, 12, 5, 10, 0)
+
+
+def test_week_offers_challenge_on_weekend_after_lessons(
+    client: TestClient, clock: Clock
+) -> None:
+    assert client.get("/api/week").json()["weekend_challenge"] is False
+    words = [w["word"] for w in client.get("/api/today").json()["words"]]
+    clock.now = SATURDAY
+    body = client.get("/api/week").json()
+    assert body["weekend_challenge"] is True
+    assert body["week"] == "2026-11-30"
+    assert [w["word"] for w in body["words"]] == words
+    assert body["test"] is None
+    assert body["blitz_best"] is None
+
+
+def test_weekly_test_without_words_is_409(client: TestClient, clock: Clock) -> None:
+    clock.now = SATURDAY
+    assert client.post("/api/week/test").status_code == 409
+
+
+def test_finishing_weekly_test_reports_score(
+    client: TestClient, clock: Clock, grader: FakeGrader
+) -> None:
+    client.get("/api/today")
+    clock.now = SATURDAY
+    test = client.post("/api/week/test").json()
+    assert test["grade"] == 4
+    assert client.post("/api/week/test").json()["id"] == test["id"]
+
+    for q in test["questions"]:
+        if q["kind"] == "written":
+            _respond(client, q["id"])
+        else:
+            client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
+
+    finished = client.get("/api/week").json()["test"]
+    assert finished["completed"] is True
+    assert 0 <= finished["score_percent"] <= 100
+    assert finished["current_grade"] == 4
+
+
+def test_blitz_deck_and_best_score(client: TestClient, clock: Clock) -> None:
+    client.get("/api/today")
+    clock.now = SATURDAY
+    cards = client.get("/api/week/blitz").json()["cards"]
+    assert len(cards) == 3
+    assert all(0 <= c["answer"] < len(c["options"]) for c in cards)
+
+    assert client.post("/api/week/blitz", json={"score": 6}).json() == {"best": 6}
+    assert client.post("/api/week/blitz", json={"score": 2}).json() == {"best": 6}
+    assert client.get("/api/week").json()["blitz_best"] == 6
+    assert client.get("/api/progress").json()["xp"] == 30
+
+
+def test_blitz_score_must_be_sane(client: TestClient) -> None:
+    assert client.post("/api/week/blitz", json={"score": -1}).status_code == 422
+
+
+def _finish_lesson(client: TestClient) -> None:
+    for q in client.get("/api/today").json()["questions"]:
+        if q["kind"] == "written":
+            _respond(client, q["id"])
+        else:
+            client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
+
+
+def test_collection_starts_empty_with_locked_badges(client: TestClient) -> None:
+    body = client.get("/api/collection").json()
+    assert body["words"] == []
+    assert len(body["badges"]) == 5
+    assert not any(b["earned"] for b in body["badges"])
+
+
+def test_collection_after_first_lesson(client: TestClient) -> None:
+    _finish_lesson(client)
+    body = client.get("/api/collection").json()
+    assert [w["grade"] for w in body["words"]] == [4, 4, 4]
+    earned = {b["id"] for b in body["badges"] if b["earned"]}
+    assert earned == {"first-lesson"}
+
+
+def test_parent_view_needs_the_pin(client: TestClient) -> None:
+    assert client.get("/api/parent/summary").status_code == 401
+    wrong = client.get("/api/parent/summary", headers={"X-Parent-Pin": "0000"})
+    assert wrong.status_code == 401
+
+
+def test_parent_view_is_off_without_a_configured_pin(
+    tmp_path: Path, grader: FakeGrader
+) -> None:
+    client = TestClient(create_app(tmp_path / "nopin.db", grader=grader))
+    response = client.get("/api/parent/summary", headers={"X-Parent-Pin": ""})
+    assert response.status_code == 503
+
+
+def test_parent_summary_shows_progress_and_writing(client: TestClient) -> None:
+    _finish_lesson(client)
+    body = client.get("/api/parent/summary", headers={"X-Parent-Pin": PIN}).json()
+    assert body["grade"] == 4
+    assert body["available_grades"] == [4, 5, 6]
+    assert body["progress"]["words_learned"] == 3
+    assert body["tests"] == []
+    assert len(body["written_answers"]) == 4
+    assert body["written_answers"][0]["feedback"] == "Great job!"
+    for word in body["struggling_words"]:
+        assert word["correct"] < word["attempts"]
+
+
+def test_parent_can_change_the_grade(client: TestClient) -> None:
+    headers = {"X-Parent-Pin": PIN}
+    response = client.put("/api/parent/grade", json={"grade": 6}, headers=headers)
+    assert response.json()["grade"] == 6
+    bank = load_word_bank()
+    words = client.get("/api/today").json()["words"]
+    assert {bank.get(w["word"]).grade for w in words} == {6}
+    assert client.get("/api/progress").json()["grade"] == 6
+
+
+def test_parent_grade_must_exist(client: TestClient) -> None:
+    headers = {"X-Parent-Pin": PIN}
+    response = client.put("/api/parent/grade", json={"grade": 9}, headers=headers)
+    assert response.status_code == 422
+    assert client.put("/api/parent/grade", json={"grade": 5}).status_code == 401

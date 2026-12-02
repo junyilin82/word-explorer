@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import type { Question, Today, WeeklyTest } from './api'
+import { countCorrect, firstUnanswered, isAnswered, levelChange, resumeScreen, withAnswer } from './lesson'
+
+function question(id: number, chosen: number | null = null, correct: boolean | null = null): Question {
+  return {
+    id,
+    kind: 'choice',
+    word: 'eager',
+    level: 'remember',
+    prompt: 'What does "eager" mean?',
+    options: ['a', 'b'],
+    chosen,
+    response: null,
+    feedback: null,
+    score: null,
+    correct,
+    answer: chosen === null ? null : 0,
+  }
+}
+
+function today(questions: Question[], completed = false): Today {
+  return { day: '2026-12-02', words: [], questions, completed }
+}
+
+describe('resumeScreen', () => {
+  it('starts with the word cards on a fresh day', () => {
+    expect(resumeScreen(today([question(1)]))).toBe('learn')
+  })
+
+  it('resumes practice once any question is answered', () => {
+    expect(resumeScreen(today([question(1, 0, true), question(2)]))).toBe('practice')
+  })
+
+  it('shows the finish screen for a completed day', () => {
+    expect(resumeScreen(today([question(1, 0, true)], true))).toBe('done')
+  })
+})
+
+describe('firstUnanswered', () => {
+  it('finds the first open question', () => {
+    expect(firstUnanswered([question(1, 0, true), question(2), question(3)])).toBe(1)
+  })
+
+  it('returns the length when everything is answered', () => {
+    expect(firstUnanswered([question(1, 0, true)])).toBe(1)
+  })
+})
+
+describe('countCorrect', () => {
+  it('counts only correct answers', () => {
+    expect(countCorrect([question(1, 0, true), question(2, 1, false), question(3)])).toBe(1)
+  })
+})
+
+describe('withAnswer', () => {
+  it('replaces the answered question and keeps the rest', () => {
+    const before = today([question(1), question(2)])
+    const after = withAnswer(before, question(1, 0, true))
+    expect(after.questions[0].correct).toBe(true)
+    expect(after.questions[1]).toBe(before.questions[1])
+    expect(after.completed).toBe(false)
+  })
+
+  it('marks the day complete after the last answer', () => {
+    const after = withAnswer(today([question(1, 0, true), question(2)]), question(2, 1, false))
+    expect(after.completed).toBe(true)
+  })
+})
+
+describe('isAnswered', () => {
+  it('counts a written response as answered', () => {
+    expect(isAnswered({ ...question(1), kind: 'written', response: 'Yes, because…' })).toBe(true)
+  })
+
+  it('is false before any answer', () => {
+    expect(isAnswered(question(1))).toBe(false)
+  })
+})
+
+describe('levelChange', () => {
+  const test = (completed: boolean, grade: number, current_grade: number): WeeklyTest => ({
+    id: 1,
+    questions: [],
+    completed,
+    score_percent: completed ? 90 : null,
+    grade,
+    current_grade,
+  })
+
+  it('reports a move up or down after the test', () => {
+    expect(levelChange(test(true, 4, 5))).toBe('up')
+    expect(levelChange(test(true, 5, 4))).toBe('down')
+  })
+
+  it('is null when the level stayed or the test is unfinished', () => {
+    expect(levelChange(test(true, 4, 4))).toBeNull()
+    expect(levelChange(test(false, 4, 5))).toBeNull()
+  })
+})

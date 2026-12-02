@@ -1,0 +1,158 @@
+export type Level = 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create'
+
+export interface WordCard {
+  word: string
+  part_of_speech: string
+  meaning: string
+  example: string
+}
+
+export interface Question {
+  id: number
+  kind: 'choice' | 'written'
+  word: string
+  level: Level
+  prompt: string
+  options: string[]
+  chosen: number | null
+  response: string | null
+  feedback: string | null
+  score: number | null
+  correct: boolean | null
+  answer: number | null
+}
+
+export interface Today {
+  day: string
+  words: WordCard[]
+  questions: Question[]
+  completed: boolean
+}
+
+export interface Progress {
+  xp: number
+  streak: number
+  words_learned: number
+  grade: number
+}
+
+export interface WeeklyTest {
+  id: number
+  questions: Question[]
+  completed: boolean
+  score_percent: number | null
+  /** Grade the test was taken at; compare with current_grade to see a level change. */
+  grade: number
+  current_grade: number
+}
+
+export interface Week {
+  week: string
+  weekend_challenge: boolean
+  words: WordCard[]
+  test: WeeklyTest | null
+  blitz_best: number | null
+}
+
+export interface CollectionWord extends WordCard {
+  grade: number
+}
+
+export interface Badge {
+  id: string
+  icon: string
+  title: string
+  description: string
+  earned: boolean
+}
+
+export interface Collection {
+  words: CollectionWord[]
+  badges: Badge[]
+}
+
+export interface ParentSummary {
+  grade: number
+  available_grades: number[]
+  progress: Progress
+  tests: { week: string; grade: number; score_percent: number }[]
+  struggling_words: { word: string; attempts: number; correct: number }[]
+  written_answers: {
+    day: string
+    kind: string
+    level: Level
+    prompt: string
+    response: string
+    feedback: string
+    score: number
+  }[]
+}
+
+export interface BlitzCard {
+  meaning: string
+  options: string[]
+  answer: number
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  })
+  if (!response.ok) {
+    throw new ApiError(`${init?.method ?? 'GET'} ${path} failed: ${response.status}`, response.status)
+  }
+  return response.json() as Promise<T>
+}
+
+export const fetchToday = () => request<Today>('/api/today')
+
+export const fetchProgress = () => request<Progress>('/api/progress')
+
+export const submitAnswer = (questionId: number, choice: number) =>
+  request<Question>(`/api/questions/${questionId}/answer`, {
+    method: 'POST',
+    body: JSON.stringify({ choice }),
+  })
+
+export const submitResponse = (questionId: number, response: string) =>
+  request<Question>(`/api/questions/${questionId}/respond`, {
+    method: 'POST',
+    body: JSON.stringify({ response }),
+  })
+
+export const fetchWeek = () => request<Week>('/api/week')
+
+export const startWeeklyTest = () => request<WeeklyTest>('/api/week/test', { method: 'POST' })
+
+export const fetchBlitzDeck = () =>
+  request<{ cards: BlitzCard[] }>('/api/week/blitz').then((deck) => deck.cards)
+
+export const submitBlitzScore = (score: number) =>
+  request<{ best: number }>('/api/week/blitz', {
+    method: 'POST',
+    body: JSON.stringify({ score }),
+  }).then((result) => result.best)
+
+export const fetchCollection = () => request<Collection>('/api/collection')
+
+const parentHeaders = (pin: string) => ({ 'X-Parent-Pin': pin })
+
+export const fetchParentSummary = (pin: string) =>
+  request<ParentSummary>('/api/parent/summary', { headers: parentHeaders(pin) })
+
+export const setParentGrade = (pin: string, grade: number) =>
+  request<Progress>('/api/parent/grade', {
+    method: 'PUT',
+    headers: parentHeaders(pin),
+    body: JSON.stringify({ grade }),
+  })
