@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Question, Today, WeeklyTest } from './api'
 import {
+  canMoveOn,
   countCorrect,
-  firstUnanswered,
+  feedbackFor,
+  firstUnfinished,
   isAnswered,
   levelChange,
   resumeScreen,
@@ -23,6 +25,14 @@ function question(id: number, chosen: number | null = null, correct: boolean | n
     feedback: null,
     score: null,
     correct,
+    retry_chosen: null,
+    retry_response: null,
+    retry_feedback: null,
+    retry_score: null,
+    retry_correct: null,
+    example_answer: null,
+    can_retry: chosen !== null && correct === false,
+    finished: chosen !== null && correct === true,
     answer: chosen === null ? null : 0,
   }
 }
@@ -45,13 +55,17 @@ describe('resumeScreen', () => {
   })
 })
 
-describe('firstUnanswered', () => {
+describe('firstUnfinished', () => {
   it('finds the first open question', () => {
-    expect(firstUnanswered([question(1, 0, true), question(2), question(3)])).toBe(1)
+    expect(firstUnfinished([question(1, 0, true), question(2), question(3)])).toBe(1)
   })
 
-  it('returns the length when everything is answered', () => {
-    expect(firstUnanswered([question(1, 0, true)])).toBe(1)
+  it('resumes at a miss that still has its retry', () => {
+    expect(firstUnfinished([question(1, 0, true), question(2, 1, false), question(3)])).toBe(1)
+  })
+
+  it('returns the length when everything is finished', () => {
+    expect(firstUnfinished([question(1, 0, true)])).toBe(1)
   })
 })
 
@@ -132,5 +146,38 @@ describe('spellingDiff', () => {
 
   it('marks everything for an empty attempt', () => {
     expect(missed('', 'calm')).toBe('calm')
+  })
+})
+
+describe('canMoveOn', () => {
+  it('waits for the retry after a missed choice', () => {
+    expect(canMoveOn(question(1, 0, false), false)).toBe(false)
+    expect(canMoveOn({ ...question(1, 0, false), can_retry: false, finished: true }, false)).toBe(true)
+  })
+
+  it('lets a written answer move on after the example, without revising', () => {
+    const written = { ...question(1), kind: 'written' as const, response: 'No.', score: 1, can_retry: true }
+    expect(canMoveOn(written, false)).toBe(false)
+    expect(canMoveOn(written, true)).toBe(true)
+  })
+
+  it('never moves on before the first try', () => {
+    expect(canMoveOn(question(1), true)).toBe(false)
+  })
+})
+
+describe('feedbackFor', () => {
+  it('asks for another pick after a first miss', () => {
+    expect(feedbackFor(question(1, 0, false)).text).toContain('Try again')
+  })
+
+  it('praises a right second try without counting it as first-try correct', () => {
+    const retried = { ...question(1, 0, false), can_retry: false, retry_correct: true, finished: true }
+    expect(feedbackFor(retried)).toEqual({ text: 'You got it on the second try! 👍', good: true })
+  })
+
+  it('asks to retype a misspelled word', () => {
+    const spelling = { ...question(1), kind: 'spelling' as const, response: 'oberve', correct: false }
+    expect(feedbackFor(spelling).text).toContain('type it the right way')
   })
 })

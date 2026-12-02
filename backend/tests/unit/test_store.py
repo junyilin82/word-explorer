@@ -33,14 +33,14 @@ def test_migrates_a_milestone_two_database(tmp_path: Path) -> None:
     assert lesson.words == ["reluctant"]
     assert lesson.completed
     assert store.app_graded_correct_count() == 1
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_migrate_is_idempotent(tmp_path: Path) -> None:
     conn = sqlite3.connect(tmp_path / "new.db")
     migrate(conn)
     migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_grade_defaults_until_set(store: Store) -> None:

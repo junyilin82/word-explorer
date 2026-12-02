@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { submitAnswer, submitResponse, submitSpelling, type Question } from '../api'
-import { firstUnanswered, isAnswered, LEVELS } from '../lesson'
+import { canMoveOn, feedbackFor, firstUnfinished, isAnswered, LEVELS } from '../lesson'
 import { SpellingAnswer } from './SpellingAnswer'
+import { WrittenAnswer } from './WrittenAnswer'
 
 const RETRY = 'Oops, that did not go through. Try again!'
 
@@ -12,9 +13,10 @@ interface Props {
 }
 
 export function Practice({ questions, onAnswered, onDone }: Props) {
-  const [index, setIndex] = useState(() => firstUnanswered(questions))
+  const [index, setIndex] = useState(() => firstUnfinished(questions))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [exampleShown, setExampleShown] = useState(false)
   const question = questions[index]
   const level = LEVELS[question.level]
   const isLast = index + 1 >= questions.length
@@ -30,6 +32,14 @@ export function Practice({ questions, onAnswered, onDone }: Props) {
       setSubmitting(false)
     }
   }
+
+  function next() {
+    setExampleShown(false)
+    if (isLast) onDone()
+    else setIndex(index + 1)
+  }
+
+  const feedback = question.kind !== 'written' && isAnswered(question) ? feedbackFor(question) : null
 
   return (
     <section className="panel">
@@ -49,6 +59,7 @@ export function Practice({ questions, onAnswered, onDone }: Props) {
           onChoose={(choice) => submit(() => submitAnswer(question.id, choice), RETRY)}
         />
       )}
+      {feedback && <p className={`feedback-line ${feedback.good ? 'right' : 'wrong'}`}>{feedback.text}</p>}
       {question.kind === 'spelling' && (
         <SpellingAnswer
           key={question.id}
@@ -62,19 +73,17 @@ export function Practice({ questions, onAnswered, onDone }: Props) {
           key={question.id}
           question={question}
           submitting={submitting}
+          exampleShown={exampleShown}
+          onShowExample={() => setExampleShown(true)}
           onSubmit={(text) =>
-            submit(
-              () => submitResponse(question.id, text),
-              'The AI helper is taking a break. Try again in a minute!',
-            )
+            submit(() => submitResponse(question.id, text), 'The AI helper is taking a break. Try again in a minute!')
           }
         />
       )}
       {error && <p className="error">{error}</p>}
-      {isAnswered(question) && (
-        <div className={`feedback ${question.correct ? 'right' : 'wrong'}`}>
-          <p>{feedbackText(question)}</p>
-          <button className="primary" onClick={isLast ? onDone : () => setIndex(index + 1)}>
+      {canMoveOn(question, exampleShown) && (
+        <div className="actions">
+          <button className="primary" onClick={next}>
             {isLast ? 'Finish 🎉' : 'Next →'}
           </button>
         </div>
@@ -92,59 +101,24 @@ interface ChoiceProps {
 function ChoiceOptions({ question, disabled, onChoose }: ChoiceProps) {
   return (
     <div className="options">
-      {question.options.map((option, i) => (
-        <button
-          key={option}
-          className={`option ${optionState(question, i)}`}
-          disabled={isAnswered(question) || disabled}
-          onClick={() => onChoose(i)}
-        >
-          {option}
-        </button>
-      ))}
+      {question.options.map((option, i) => {
+        const state = optionState(question, i)
+        return (
+          <button
+            key={option}
+            className={`option ${state}`}
+            disabled={disabled || question.finished || state === 'wrong'}
+            onClick={() => onChoose(i)}
+          >
+            {option}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
-interface WrittenProps {
-  question: Question
-  submitting: boolean
-  onSubmit: (text: string) => void
-}
-
-function WrittenAnswer({ question, submitting, onSubmit }: WrittenProps) {
-  const [draft, setDraft] = useState('')
-
-  if (question.response !== null) {
-    return <p className="written-response">{question.response}</p>
-  }
-  return (
-    <div className="written">
-      <textarea
-        className="answer-box"
-        value={draft}
-        maxLength={600}
-        rows={4}
-        placeholder="Type your answer here… (tip: tap the 🎤 on the keyboard to talk)"
-        onChange={(e) => setDraft(e.target.value)}
-      />
-      <button className="primary" disabled={submitting || !draft.trim()} onClick={() => onSubmit(draft.trim())}>
-        {submitting ? 'Thinking… 🤔' : 'Check my answer ✨'}
-      </button>
-    </div>
-  )
-}
-
-function feedbackText(question: Question): string {
-  if (question.kind === 'written') {
-    return `${'⭐'.repeat(question.score ?? 0)} ${question.feedback ?? ''}`.trim()
-  }
-  if (question.kind === 'spelling') {
-    return question.correct ? 'Perfect spelling! ⭐' : 'Almost! The red letters are the tricky ones. ✏️'
-  }
-  return question.correct ? 'Great job! ⭐' : 'Not quite — the green one is right. You got this! 💪'
-}
-
+/** Dots show first tries only, matching the score. */
 function dotState(question: Question): string {
   if (question.correct === true) return 'right'
   if (question.correct === false) return 'wrong'
@@ -153,6 +127,7 @@ function dotState(question: Question): string {
 
 function optionState(question: Question, i: number): string {
   if (question.chosen === null) return ''
+  if (!question.finished) return i === question.chosen ? 'wrong' : ''
   if (i === question.answer) return 'right'
-  return i === question.chosen ? 'wrong' : 'faded'
+  return i === question.chosen || i === question.retry_chosen ? 'wrong' : 'faded'
 }

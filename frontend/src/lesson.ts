@@ -31,8 +31,9 @@ export function resumeScreen(today: Today): Screen {
   return today.questions.some(isAnswered) ? 'practice' : 'learn'
 }
 
-export function firstUnanswered(questions: Question[]): number {
-  const index = questions.findIndex((q) => !isAnswered(q))
+/** Where to resume: the first question with something left to do. */
+export function firstUnfinished(questions: Question[]): number {
+  const index = questions.findIndex((q) => !q.finished)
   return index === -1 ? questions.length : index
 }
 
@@ -81,4 +82,25 @@ export function spellingDiff(attempt: string, word: string): { char: string; ok:
     }
   }
   return result
+}
+
+/** Written answers can be revised, but that's optional once he has seen an example. */
+export function canMoveOn(question: Question, exampleShown: boolean): boolean {
+  if (!isAnswered(question)) return false
+  if (question.kind === 'written') return !question.can_retry || exampleShown
+  return question.finished
+}
+
+/** The feedback line for multiple-choice and spelling questions. */
+export function feedbackFor(question: Question): { text: string; good: boolean } {
+  const good = question.correct === true || question.retry_correct === true
+  if (question.kind === 'spelling') {
+    if (question.correct) return { text: 'Perfect spelling! ⭐', good }
+    if (question.retry_correct) return { text: 'Got it! Now you know how to spell it. ✅', good }
+    return { text: 'Almost! The red letters are the tricky ones. Now type it the right way:', good }
+  }
+  if (question.correct) return { text: 'Great job! ⭐', good }
+  if (question.can_retry) return { text: 'Not quite. Try again! 🤔', good }
+  if (question.retry_correct) return { text: 'You got it on the second try! 👍', good }
+  return { text: "The green one is the answer. You'll get it next time! 💪", good }
 }

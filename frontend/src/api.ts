@@ -19,6 +19,16 @@ export interface Question {
   feedback: string | null
   score: number | null
   correct: boolean | null
+  /** One more try after a miss; only the first try counts toward scores. */
+  retry_chosen: number | null
+  retry_response: string | null
+  retry_feedback: string | null
+  retry_score: number | null
+  retry_correct: boolean | null
+  example_answer: string | null
+  can_retry: boolean
+  /** Nothing left to do, so the right answer is shown. */
+  finished: boolean
   answer: number | null
 }
 

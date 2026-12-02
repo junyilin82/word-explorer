@@ -20,7 +20,9 @@ class Clock:
 
 class FakeGrader:
     def __init__(self) -> None:
-        self.grade_to_return = Grade(score=2, feedback="Great job!")
+        self.grade_to_return = Grade(
+            score=2, feedback="Great job!", example_answer="Example."
+        )
         self.fail = False
         self.calls: list[tuple[str, str, str]] = []
 
@@ -110,11 +112,52 @@ def test_answer_reports_correctness_and_reveals_answer(client: TestClient) -> No
     assert body["correct"] == (body["answer"] == 1)
 
 
-def test_question_can_only_be_answered_once(client: TestClient) -> None:
-    qid = _questions(client, "choice")[0]["id"]
-    client.post(f"/api/questions/{qid}/answer", json={"choice": 0})
-    second = client.post(f"/api/questions/{qid}/answer", json={"choice": 1})
-    assert second.status_code == 409
+def _choose(client: TestClient, qid: int, choice: int) -> Any:
+    return client.post(f"/api/questions/{qid}/answer", json={"choice": choice})
+
+
+def _first_miss(client: TestClient) -> dict[str, Any]:
+    """Answers choice questions with option 0 until one is wrong; returns it."""
+    for q in _questions(client, "choice"):
+        body = _choose(client, q["id"], 0).json()
+        if not body["correct"]:
+            return body
+    raise AssertionError("every first option was right")
+
+
+def test_a_miss_hides_the_answer_and_allows_one_retry(client: TestClient) -> None:
+    missed = _first_miss(client)
+    assert missed["answer"] is None
+    assert missed["can_retry"] is True
+    assert missed["finished"] is False
+
+    retry = _choose(client, missed["id"], 1).json()
+    assert retry["retry_chosen"] == 1
+    assert retry["finished"] is True
+    assert retry["answer"] is not None
+    assert retry["chosen"] == 0
+    assert retry["correct"] is False
+    assert _choose(client, missed["id"], 2).status_code == 409
+
+
+def test_a_right_answer_is_final(client: TestClient) -> None:
+    for q in _questions(client, "choice"):
+        body = _choose(client, q["id"], 0).json()
+        if body["correct"]:
+            assert body["finished"] is True
+            assert body["can_retry"] is False
+            assert _choose(client, q["id"], 1).status_code == 409
+            return
+    raise AssertionError("no first option was right")
+
+
+def test_retries_do_not_earn_xp(client: TestClient) -> None:
+    missed = _first_miss(client)
+    xp_before = client.get("/api/progress").json()["xp"]
+    for choice in range(4):
+        if _choose(client, missed["id"], choice).status_code == 200:
+            break
+    assert client.get("/api/progress").json()["xp"] == xp_before
 
 
 def test_unknown_question_is_404(client: TestClient) -> None:
@@ -144,15 +187,40 @@ def test_respond_stores_ai_feedback(client: TestClient, grader: FakeGrader) -> N
 
 
 def test_score_zero_is_not_correct(client: TestClient, grader: FakeGrader) -> None:
-    grader.grade_to_return = Grade(score=0, feedback="Try again!")
+    grader.grade_to_return = Grade(
+        score=0, feedback="Try again!", example_answer="Example."
+    )
     body = _respond(client, _questions(client, "written")[0]["id"]).json()
     assert body["correct"] is False
 
 
-def test_written_question_can_only_be_answered_once(client: TestClient) -> None:
+def test_full_marks_written_answer_is_final(client: TestClient) -> None:
     qid = _questions(client, "written")[0]["id"]
-    _respond(client, qid)
+    body = _respond(client, qid).json()
+    assert body["example_answer"] == "Example."
+    assert body["can_retry"] is False
     assert _respond(client, qid).status_code == 409
+
+
+def test_written_answer_can_be_revised_once(
+    client: TestClient, grader: FakeGrader
+) -> None:
+    qid = _questions(client, "written")[0]["id"]
+    grader.grade_to_return = Grade(
+        score=1, feedback="Add a reason.", example_answer="E"
+    )
+    first = _respond(client, qid, "No.").json()
+    assert first["can_retry"] is True
+    assert first["finished"] is True
+
+    grader.grade_to_return = Grade(score=2, feedback="Much better!", example_answer="E")
+    revised = _respond(client, qid, "No, because cakes can't feel.").json()
+    assert revised["score"] == 1
+    assert revised["retry_score"] == 2
+    assert revised["retry_feedback"] == "Much better!"
+    assert revised["can_retry"] is False
+    assert _respond(client, qid, "again").status_code == 409
+    assert client.get("/api/progress").json()["xp"] == 10
 
 
 def test_respond_rejects_blank_and_too_long_answers(client: TestClient) -> None:
@@ -187,7 +255,9 @@ def test_progress_starts_empty(client: TestClient) -> None:
 def test_finishing_all_questions_completes_the_day(
     client: TestClient, grader: FakeGrader
 ) -> None:
-    grader.grade_to_return = Grade(score=1, feedback="Nice try!")
+    grader.grade_to_return = Grade(
+        score=1, feedback="Nice try!", example_answer="Example."
+    )
     correct = 0
     for q in _questions(client, "choice"):
         result = client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
@@ -353,6 +423,19 @@ def test_spelling_is_graded_by_the_app(client: TestClient, grader: FakeGrader) -
     assert grader.calls == []
     wrong = _spell(client, _questions(client, "spelling")[1]["id"], "xyz").json()
     assert wrong["correct"] is False
+
+
+def test_misspelling_must_be_fixed_before_moving_on(client: TestClient) -> None:
+    q = _questions(client, "spelling")[0]
+    first = _spell(client, q["id"], "zzz").json()
+    assert first["finished"] is False
+    still_wrong = _spell(client, q["id"], "zzzz").json()
+    assert still_wrong["can_retry"] is True
+    fixed = _spell(client, q["id"], q["word"]).json()
+    assert fixed["retry_correct"] is True
+    assert fixed["finished"] is True
+    assert fixed["correct"] is False
+    assert _spell(client, q["id"], q["word"]).status_code == 409
 
 
 def test_spelling_needs_the_spell_endpoint(client: TestClient) -> None:

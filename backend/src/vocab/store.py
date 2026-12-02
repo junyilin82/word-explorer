@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
-from vocab.questions import Level, Question
+from vocab.grading import MAX_SCORE
+from vocab.questions import Level, Question, QuestionKind
 
 # Applied in order; PRAGMA user_version records how many have run. Never edit a
 # shipped migration: append a new one.
@@ -65,6 +66,14 @@ _MIGRATIONS = [
         played_at TEXT NOT NULL
     );
     """,
+    """
+    ALTER TABLE questions ADD COLUMN retry_chosen INTEGER;
+    ALTER TABLE questions ADD COLUMN retry_response TEXT;
+    ALTER TABLE questions ADD COLUMN retry_feedback TEXT;
+    ALTER TABLE questions ADD COLUMN retry_score INTEGER;
+    ALTER TABLE questions ADD COLUMN retry_correct INTEGER;
+    ALTER TABLE questions ADD COLUMN example_answer TEXT;
+    """,
 ]
 
 
@@ -83,10 +92,38 @@ class StoredQuestion:
     feedback: str | None
     score: int | None
     correct: bool | None
+    # One more try after a miss, for learning. Scores and XP use the first try only.
+    retry_chosen: int | None = None
+    retry_response: str | None = None
+    retry_feedback: str | None = None
+    retry_score: int | None = None
+    retry_correct: bool | None = None
+    example_answer: str | None = None
 
     @property
     def answered(self) -> bool:
+        """The first try is in; it's the one that counts."""
         return self.chosen is not None or self.response is not None
+
+    @property
+    def can_retry(self) -> bool:
+        if not self.answered:
+            return False
+        match self.question.kind:
+            case QuestionKind.CHOICE:
+                return not self.correct and self.retry_chosen is None
+            case QuestionKind.SPELLING:
+                return not self.correct and not self.retry_correct
+            case QuestionKind.WRITTEN:
+                return (self.score or 0) < MAX_SCORE and self.retry_response is None
+
+    @property
+    def finished(self) -> bool:
+        """Nothing left to do on this question, so the right answer can be shown."""
+        if self.question.kind == QuestionKind.WRITTEN:
+            # Revising a written answer is optional.
+            return self.answered
+        return self.answered and not self.can_retry
 
 
 @dataclass(frozen=True)
@@ -266,13 +303,46 @@ class Store:
             )
 
     def record_response(
-        self, question_id: int, response: str, feedback: str, score: int, correct: bool
+        self,
+        question_id: int,
+        response: str,
+        feedback: str,
+        score: int,
+        correct: bool,
+        example_answer: str | None = None,
     ) -> None:
         with self._conn:
             self._conn.execute(
                 "UPDATE questions SET response = ?, feedback = ?, score = ?,"
-                " correct = ? WHERE id = ?",
-                (response, feedback, score, correct, question_id),
+                " correct = ?, example_answer = ? WHERE id = ?",
+                (response, feedback, score, correct, example_answer, question_id),
+            )
+
+    def record_choice_retry(self, question_id: int, chosen: int, correct: bool) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE questions SET retry_chosen = ?, retry_correct = ? WHERE id = ?",
+                (chosen, correct, question_id),
+            )
+
+    def record_spelling_retry(
+        self, question_id: int, attempt: str, correct: bool
+    ) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE questions SET retry_response = ?, retry_correct = ?"
+                " WHERE id = ?",
+                (attempt, correct, question_id),
+            )
+
+    def record_response_retry(
+        self, question_id: int, response: str, feedback: str, score: int
+    ) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE questions SET retry_response = ?, retry_feedback = ?,"
+                " retry_score = ?, retry_correct = ? WHERE id = ?",
+                (response, feedback, score, score > 0, question_id),
             )
 
     # Words
@@ -458,4 +528,12 @@ def _to_stored_question(row: sqlite3.Row) -> StoredQuestion:
         feedback=row["feedback"],
         score=row["score"],
         correct=correct,
+        retry_chosen=row["retry_chosen"],
+        retry_response=row["retry_response"],
+        retry_feedback=row["retry_feedback"],
+        retry_score=row["retry_score"],
+        retry_correct=None
+        if row["retry_correct"] is None
+        else bool(row["retry_correct"]),
+        example_answer=row["example_answer"],
     )

@@ -10,43 +10,71 @@ interface Props {
 }
 
 export function SpellingAnswer({ question, submitting, onSubmit }: Props) {
-  const [draft, setDraft] = useState('')
   const answered = question.response !== null
 
   useEffect(() => {
     if (!answered) speak(question.word)
   }, [answered, question.word])
 
+  if (!answered) {
+    return (
+      <div className="spelling">
+        <button type="button" className="secondary" onClick={() => speak(question.word)}>
+          🔊 Hear the word
+        </button>
+        <SpellingInput placeholder="Type the word" submitting={submitting} onSubmit={onSubmit} />
+      </div>
+    )
+  }
+
+  const stillWrong = question.retry_response !== null && !question.retry_correct
+  const latest = question.retry_response ?? question.response ?? ''
+  return (
+    <div className="spelling">
+      <p className="spelling-word" aria-label={question.word}>
+        {spellingDiff(latest, question.word).map((letter, i) => (
+          <span key={i} className={letter.ok ? '' : 'missed'}>
+            {letter.char}
+          </span>
+        ))}
+      </p>
+      {question.can_retry && <p className="muted">You wrote: {latest}</p>}
+      {question.can_retry && (
+        <>
+          {stillWrong && <p className="error">Not yet. Look carefully at the word above.</p>}
+          <SpellingInput
+            key={question.retry_response ?? ''}
+            placeholder="Type it correctly"
+            submitting={submitting}
+            onSubmit={onSubmit}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+interface InputProps {
+  placeholder: string
+  submitting: boolean
+  onSubmit: (spelling: string) => void
+}
+
+function SpellingInput({ placeholder, submitting, onSubmit }: InputProps) {
+  const [draft, setDraft] = useState('')
+
   function submit(event: FormEvent) {
     event.preventDefault()
     if (draft.trim()) onSubmit(draft.trim())
   }
 
-  if (answered) {
-    return (
-      <div className="spelling-result">
-        <p className="spelling-word" aria-label={question.word}>
-          {spellingDiff(question.response ?? '', question.word).map((letter, i) => (
-            <span key={i} className={letter.ok ? '' : 'missed'}>
-              {letter.char}
-            </span>
-          ))}
-        </p>
-        {!question.correct && <p className="muted">You wrote: {question.response}</p>}
-      </div>
-    )
-  }
-
   return (
     <form className="spelling" onSubmit={submit}>
-      <button type="button" className="secondary" onClick={() => speak(question.word)}>
-        🔊 Hear the word
-      </button>
       <input
         className="spelling-input"
         value={draft}
         maxLength={40}
-        placeholder="Type the word"
+        placeholder={placeholder}
         // Spelling help would give the answer away.
         autoComplete="off"
         autoCorrect="off"

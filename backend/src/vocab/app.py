@@ -49,7 +49,15 @@ class QuestionView(BaseModel):
     feedback: str | None
     score: int | None
     correct: bool | None
-    # Revealed only after answering, so the right choice isn't in the page source.
+    retry_chosen: int | None
+    retry_response: str | None
+    retry_feedback: str | None
+    retry_score: int | None
+    retry_correct: bool | None
+    example_answer: str | None
+    can_retry: bool
+    finished: bool
+    # Revealed only once finished, so the right choice isn't in the page beforehand.
     answer: int | None
 
 
@@ -392,5 +400,13 @@ def _question_view(stored: StoredQuestion) -> QuestionView:
         feedback=stored.feedback,
         score=stored.score,
         correct=stored.correct,
-        answer=q.answer if stored.chosen is not None else None,
+        retry_chosen=stored.retry_chosen,
+        retry_response=stored.retry_response,
+        retry_feedback=stored.retry_feedback,
+        retry_score=stored.retry_score,
+        retry_correct=stored.retry_correct,
+        example_answer=stored.example_answer,
+        can_retry=stored.can_retry,
+        finished=stored.finished,
+        answer=q.answer if stored.finished else None,
     )

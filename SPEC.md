@@ -25,8 +25,12 @@ A web app for a 4th grader to learn 3 new words a day. Practice climbs Bloom's p
    | Create     | Write a sentence or mini-story using all 3 words               | AI        |
 
 3. **Feedback**: correct answers earn XP. For AI-graded answers, Gemini returns short,
-   encouraging feedback plus a score (0–2). The prompt keeps it kid-safe, positive and
-   specific.
+   encouraging feedback, a score (0–2) and an example of a great answer. The prompt keeps
+   it kid-safe, positive and specific.
+4. **Retries**: a missed choice gets one more pick before the answer is revealed; a
+   misspelled word must be retyped correctly; a written answer can be revised once, or
+   he can ask to see the example. Only the first try counts for XP, test scores and
+   leveling.
 
 ## Weekly unit (weekend)
 

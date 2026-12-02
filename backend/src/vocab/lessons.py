@@ -72,10 +72,14 @@ def todays_session(
 def answer_question(
     store: Store, bank: WordBank, question_id: int, choice: int, now: datetime
 ) -> StoredQuestion:
-    stored = _open_question(store, question_id, QuestionKind.CHOICE)
+    stored = _get_question(store, question_id, QuestionKind.CHOICE)
     if not 0 <= choice < len(stored.question.options):
         raise InvalidChoiceError(choice)
-    store.record_answer(question_id, choice, choice == stored.question.answer)
+    correct = choice == stored.question.answer
+    if _is_retry(stored):
+        store.record_choice_retry(question_id, choice, correct)
+        return _reload(store, question_id)
+    store.record_answer(question_id, choice, correct)
     return _finish(store, bank, stored, now)
 
 
@@ -87,12 +91,21 @@ def respond_to_question(
     response: str,
     now: datetime,
 ) -> StoredQuestion:
-    stored = _open_question(store, question_id, QuestionKind.WRITTEN)
+    stored = _get_question(store, question_id, QuestionKind.WRITTEN)
     question = stored.question
     assert question.rubric is not None
+    retry = _is_retry(stored)
     grade = grader.grade(question.prompt, question.rubric, response)
+    if retry:
+        store.record_response_retry(question_id, response, grade.feedback, grade.score)
+        return _reload(store, question_id)
     store.record_response(
-        question_id, response, grade.feedback, grade.score, grade.score > 0
+        question_id,
+        response,
+        grade.feedback,
+        grade.score,
+        grade.score > 0,
+        grade.example_answer,
     )
     return _finish(store, bank, stored, now)
 
@@ -100,22 +113,36 @@ def respond_to_question(
 def spell_question(
     store: Store, bank: WordBank, question_id: int, attempt: str, now: datetime
 ) -> StoredQuestion:
-    stored = _open_question(store, question_id, QuestionKind.SPELLING)
+    stored = _get_question(store, question_id, QuestionKind.SPELLING)
     correct = spelling_matches(attempt, stored.question.word)
+    if _is_retry(stored):
+        store.record_spelling_retry(question_id, attempt, correct)
+        return _reload(store, question_id)
     store.record_spelling(question_id, attempt, correct)
     return _finish(store, bank, stored, now)
 
 
-def _open_question(
-    store: Store, question_id: int, kind: QuestionKind
-) -> StoredQuestion:
+def _get_question(store: Store, question_id: int, kind: QuestionKind) -> StoredQuestion:
     stored = store.get_question(question_id)
     if stored is None:
         raise QuestionNotFoundError(question_id)
     if stored.question.kind != kind:
         raise WrongQuestionKindError(question_id)
-    if stored.answered:
-        raise AlreadyAnsweredError(question_id)
+    return stored
+
+
+def _is_retry(stored: StoredQuestion) -> bool:
+    """False for a first try; True for an allowed retry; raises when neither."""
+    if not stored.answered:
+        return False
+    if stored.can_retry:
+        return True
+    raise AlreadyAnsweredError(stored.id)
+
+
+def _reload(store: Store, question_id: int) -> StoredQuestion:
+    stored = store.get_question(question_id)
+    assert stored is not None
     return stored
 
 
@@ -127,6 +154,4 @@ def _finish(
         assert session is not None
         if session.kind == SessionKind.TEST:
             weekly.score_test(store, bank, session)
-    answered = store.get_question(stored.id)
-    assert answered is not None
-    return answered
+    return _reload(store, stored.id)
