@@ -55,6 +55,14 @@ export function Parent() {
       <section className="panel">
         <h1>👪 Parent view</h1>
         <StatsBar progress={summary.progress} />
+        <p>
+          ✏️ Spelling:{' '}
+          {summary.spelling.attempts === 0
+            ? 'no attempts yet'
+            : `${summary.spelling.correct} / ${summary.spelling.attempts} correct (${Math.round(
+                (100 * summary.spelling.correct) / summary.spelling.attempts,
+              )}%)`}
+        </p>
         <label className="grade-picker">
           Word level:{' '}
           <select value={summary.grade} onChange={(e) => changeGrade(Number(e.target.value))}>

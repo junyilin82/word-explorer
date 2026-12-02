@@ -1,7 +1,8 @@
 # Word Explorer
 
 A vocabulary app for a 4th grader: 3 new words a day, with practice that climbs Bloom's
-taxonomy (remember → understand → apply → analyze → evaluate → create). See
+taxonomy (remember → understand → apply → analyze → evaluate → create), plus spelling.
+See
 [SPEC.md](SPEC.md) for the full plan and milestones.
 
 - **Weekdays**: 3 new words, a warm-up on words from 1 and 3 weeks ago, then practice.

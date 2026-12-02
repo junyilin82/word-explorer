@@ -5,10 +5,12 @@ import pytest
 from vocab.questions import (
     Level,
     Question,
+    QuestionKind,
     build_blitz,
     build_practice,
     build_test,
     build_warmup,
+    spelling_matches,
 )
 from vocab.words import load_word_bank
 
@@ -23,7 +25,7 @@ def questions() -> list[Question]:
 
 
 def _choice(questions: list[Question]) -> list[Question]:
-    return [q for q in questions if not q.is_written]
+    return [q for q in questions if q.kind == QuestionKind.CHOICE]
 
 
 def test_one_question_per_word_per_level(questions: list[Question]) -> None:
@@ -51,7 +53,7 @@ def test_questions_climb_the_levels_in_order(questions: list[Question]) -> None:
 def test_written_questions_have_rubric_and_no_options(
     questions: list[Question],
 ) -> None:
-    written = [q for q in questions if q.is_written]
+    written = [q for q in questions if q.kind == QuestionKind.WRITTEN]
     assert {q.level for q in written} == {Level.EVALUATE, Level.CREATE}
     for q in written:
         assert q.answer is None
@@ -131,9 +133,10 @@ def test_blitz_card_shows_meaning_and_asks_for_word() -> None:
 def test_weekly_test_covers_every_word_then_writing() -> None:
     week = BANK[:15]
     test = build_test(week, BANK, random.Random(5))
-    choice = [q for q in test if not q.is_written]
+    choice = [q for q in test if q.kind == QuestionKind.CHOICE]
     assert sorted(q.word for q in choice) == sorted(w.word for w in week)
     levels = [q.level for q in test]
+    assert levels.count(Level.SPELL) == 3
     assert levels.count(Level.EVALUATE) == 2
     assert levels.count(Level.CREATE) == 1
     order = list(Level)
@@ -170,3 +173,20 @@ def test_distractors_skip_near_synonyms() -> None:
                     continue
                 assert synonym.word not in q.options
                 assert synonym.meaning not in q.options
+
+
+def test_spelling_question_gives_meaning_but_not_the_word(
+    questions: list[Question],
+) -> None:
+    spelling = [q for q in questions if q.kind == QuestionKind.SPELLING]
+    assert [q.word for q in spelling] == [w.word for w in DAY_WORDS]
+    for q, word in zip(spelling, DAY_WORDS, strict=True):
+        assert q.options == ()
+        assert word.meaning in q.prompt
+        assert word.word not in q.prompt
+
+
+def test_spelling_ignores_case_and_extra_spaces() -> None:
+    assert spelling_matches("  Reluctant ", "reluctant")
+    assert not spelling_matches("reluctent", "reluctant")
+    assert not spelling_matches("", "reluctant")

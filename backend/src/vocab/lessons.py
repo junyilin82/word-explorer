@@ -6,7 +6,12 @@ from datetime import date, datetime, timedelta
 
 from vocab import weekly
 from vocab.grading import Grader
-from vocab.questions import build_practice, build_warmup
+from vocab.questions import (
+    QuestionKind,
+    build_practice,
+    build_warmup,
+    spelling_matches,
+)
 from vocab.store import Session, SessionKind, Store, StoredQuestion
 from vocab.words import WordBank
 
@@ -67,7 +72,7 @@ def todays_session(
 def answer_question(
     store: Store, bank: WordBank, question_id: int, choice: int, now: datetime
 ) -> StoredQuestion:
-    stored = _open_question(store, question_id, written=False)
+    stored = _open_question(store, question_id, QuestionKind.CHOICE)
     if not 0 <= choice < len(stored.question.options):
         raise InvalidChoiceError(choice)
     store.record_answer(question_id, choice, choice == stored.question.answer)
@@ -82,7 +87,7 @@ def respond_to_question(
     response: str,
     now: datetime,
 ) -> StoredQuestion:
-    stored = _open_question(store, question_id, written=True)
+    stored = _open_question(store, question_id, QuestionKind.WRITTEN)
     question = stored.question
     assert question.rubric is not None
     grade = grader.grade(question.prompt, question.rubric, response)
@@ -92,11 +97,22 @@ def respond_to_question(
     return _finish(store, bank, stored, now)
 
 
-def _open_question(store: Store, question_id: int, written: bool) -> StoredQuestion:
+def spell_question(
+    store: Store, bank: WordBank, question_id: int, attempt: str, now: datetime
+) -> StoredQuestion:
+    stored = _open_question(store, question_id, QuestionKind.SPELLING)
+    correct = spelling_matches(attempt, stored.question.word)
+    store.record_spelling(question_id, attempt, correct)
+    return _finish(store, bank, stored, now)
+
+
+def _open_question(
+    store: Store, question_id: int, kind: QuestionKind
+) -> StoredQuestion:
     stored = store.get_question(question_id)
     if stored is None:
         raise QuestionNotFoundError(question_id)
-    if stored.question.is_written != written:
+    if stored.question.kind != kind:
         raise WrongQuestionKindError(question_id)
     if stored.answered:
         raise AlreadyAnsweredError(question_id)

@@ -6,12 +6,13 @@ XP_PER_POINT = 10
 XP_PER_BLITZ_WORD = 5
 
 
-def xp(correct_choices: int, written_score_total: int, blitz_best_total: int) -> int:
-    """A correct choice is worth one point; written answers earn their AI score.
+def xp(app_graded_correct: int, written_score_total: int, blitz_best_total: int) -> int:
+    """A correct choice or spelling is worth one point; written answers earn their AI
+    score.
 
     Word Blitz answers are quick, so they're worth half.
     """
-    points = (correct_choices + written_score_total) * XP_PER_POINT
+    points = (app_graded_correct + written_score_total) * XP_PER_POINT
     return points + blitz_best_total * XP_PER_BLITZ_WORD
 
 

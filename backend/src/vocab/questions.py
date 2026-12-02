@@ -10,12 +10,14 @@ from vocab.words import Word
 
 _OPTION_COUNT = 4
 _TEST_EVALUATE_COUNT = 2
+_TEST_SPELL_COUNT = 3
 _CREATE_WORD_COUNT = 3
 _NAMES = ("Maya", "Leo", "Zoe", "Sam", "Ava", "Ben", "Mia", "Noah")
 
 
 class Level(StrEnum):
     REMEMBER = "remember"
+    SPELL = "spell"
     UNDERSTAND = "understand"
     APPLY = "apply"
     ANALYZE = "analyze"
@@ -23,9 +25,15 @@ class Level(StrEnum):
     CREATE = "create"
 
 
+class QuestionKind(StrEnum):
+    CHOICE = "choice"
+    SPELLING = "spelling"
+    WRITTEN = "written"
+
+
 @dataclass(frozen=True)
 class Question:
-    """A multiple-choice question, or a written one when `options` is empty."""
+    """A multiple-choice, spelling or AI-graded written question."""
 
     word: str
     level: Level
@@ -36,8 +44,12 @@ class Question:
     rubric: str | None = None
 
     @property
-    def is_written(self) -> bool:
-        return not self.options
+    def kind(self) -> QuestionKind:
+        if self.level == Level.SPELL:
+            return QuestionKind.SPELLING
+        if self.level in (Level.EVALUATE, Level.CREATE):
+            return QuestionKind.WRITTEN
+        return QuestionKind.CHOICE
 
 
 def build_practice(
@@ -46,6 +58,7 @@ def build_practice(
     """Returns one question per word per level, then one story using all words."""
     builders: list[Callable[[Word], Question]] = [
         lambda w: _remember(w, day_words, bank, rng),
+        _spell,
         lambda w: _understand(w, rng),
         lambda w: _apply(w, day_words, bank, rng),
         lambda w: _analyze(w, rng),
@@ -92,6 +105,10 @@ def build_test(
     ]
     questions = [rng.choice(builders)(w) for w in week_words]
     questions += [
+        _spell(w)
+        for w in rng.sample(week_words, min(_TEST_SPELL_COUNT, len(week_words)))
+    ]
+    questions += [
         _evaluate(w, rng)
         for w in rng.sample(week_words, min(_TEST_EVALUATE_COUNT, len(week_words)))
     ]
@@ -110,6 +127,19 @@ def _remember(
     return Question(
         word.word, Level.REMEMBER, f'What does "{word.word}" mean?', options, answer
     )
+
+
+def _spell(word: Word) -> Question:
+    # The app reads the word aloud; the meaning tells apart words that sound alike.
+    return Question(
+        word.word,
+        Level.SPELL,
+        f'Listen, then spell the word that means "{word.meaning}".',
+    )
+
+
+def spelling_matches(attempt: str, word: str) -> bool:
+    return " ".join(attempt.split()).lower() == word.lower()
 
 
 def _understand(word: Word, rng: random.Random) -> Question:

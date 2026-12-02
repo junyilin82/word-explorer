@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 from vocab import reports
 from vocab.lessons import todays_session
+from vocab.questions import QuestionKind
 from vocab.store import Store, WordAccuracy
 from vocab.words import load_word_bank
 
@@ -29,7 +30,9 @@ def test_struggling_words_respects_limit() -> None:
 def test_badge_stats_count_completed_lessons(store: Store) -> None:
     session = todays_session(store, BANK, date(2026, 12, 2), random.Random(1))
     for q in session.questions:
-        if q.question.is_written:
+        if q.question.kind == QuestionKind.SPELLING:
+            store.record_spelling(q.id, q.question.word, True)
+        elif q.question.kind == QuestionKind.WRITTEN:
             store.record_response(q.id, "a", "fb", 1, True)
         else:
             store.record_answer(q.id, 0, False)

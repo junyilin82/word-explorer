@@ -59,11 +59,24 @@ def _respond(client: TestClient, qid: int, text: str = "Yes, because...") -> Any
     return client.post(f"/api/questions/{qid}/respond", json={"response": text})
 
 
+def _spell(client: TestClient, qid: int, text: str) -> Any:
+    return client.post(f"/api/questions/{qid}/spell", json={"spelling": text})
+
+
+def _answer(client: TestClient, q: dict[str, Any]) -> None:
+    if q["kind"] == "written":
+        _respond(client, q["id"])
+    elif q["kind"] == "spelling":
+        _spell(client, q["id"], q["word"])
+    else:
+        client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
+
+
 def test_today_has_three_words_and_hides_answers(client: TestClient) -> None:
     body = client.get("/api/today").json()
     assert body["day"] == "2026-12-02"
     assert len(body["words"]) == 3
-    assert len(body["questions"]) == 16
+    assert len(body["questions"]) == 19
     assert all(q["answer"] is None for q in body["questions"])
     assert body["completed"] is False
 
@@ -179,6 +192,12 @@ def test_finishing_all_questions_completes_the_day(
     for q in _questions(client, "choice"):
         result = client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
         correct += result.json()["correct"]
+    for i, q in enumerate(_questions(client, "spelling")):
+        attempt = q["word"] if i == 0 else "wrong"
+        result = client.post(
+            f"/api/questions/{q['id']}/spell", json={"spelling": attempt}
+        )
+        correct += result.json()["correct"]
     assert client.get("/api/today").json()["completed"] is False
 
     written = _questions(client, "written")
@@ -202,7 +221,7 @@ def test_lesson_a_week_later_starts_with_a_warmup(
     questions = client.get("/api/today").json()["questions"]
     assert "Warm-up" in questions[0]["prompt"]
     assert questions[0]["word"] in first
-    assert len(questions) == 17
+    assert len(questions) == 20
 
 
 SATURDAY = datetime(2026, 12, 5, 10, 0)
@@ -237,10 +256,7 @@ def test_finishing_weekly_test_reports_score(
     assert client.post("/api/week/test").json()["id"] == test["id"]
 
     for q in test["questions"]:
-        if q["kind"] == "written":
-            _respond(client, q["id"])
-        else:
-            client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
+        _answer(client, q)
 
     finished = client.get("/api/week").json()["test"]
     assert finished["completed"] is True
@@ -267,10 +283,7 @@ def test_blitz_score_must_be_sane(client: TestClient) -> None:
 
 def _finish_lesson(client: TestClient) -> None:
     for q in client.get("/api/today").json()["questions"]:
-        if q["kind"] == "written":
-            _respond(client, q["id"])
-        else:
-            client.post(f"/api/questions/{q['id']}/answer", json={"choice": 0})
+        _answer(client, q)
 
 
 def test_collection_starts_empty_with_locked_badges(client: TestClient) -> None:
@@ -330,3 +343,27 @@ def test_parent_grade_must_exist(client: TestClient) -> None:
     response = client.put("/api/parent/grade", json={"grade": 9}, headers=headers)
     assert response.status_code == 422
     assert client.put("/api/parent/grade", json={"grade": 5}).status_code == 401
+
+
+def test_spelling_is_graded_by_the_app(client: TestClient, grader: FakeGrader) -> None:
+    q = _questions(client, "spelling")[0]
+    body = _spell(client, q["id"], f"  {q['word'].upper()} ").json()
+    assert body["correct"] is True
+    assert body["response"] == f"  {q['word'].upper()} "
+    assert grader.calls == []
+    wrong = _spell(client, _questions(client, "spelling")[1]["id"], "xyz").json()
+    assert wrong["correct"] is False
+
+
+def test_spelling_needs_the_spell_endpoint(client: TestClient) -> None:
+    q = _questions(client, "spelling")[0]
+    assert _respond(client, q["id"]).status_code == 422
+    assert _spell(client, _questions(client, "choice")[0]["id"], "x").status_code == 422
+    assert _spell(client, q["id"], "").status_code == 422
+
+
+def test_parent_summary_reports_spelling(client: TestClient) -> None:
+    q = _questions(client, "spelling")[0]
+    _spell(client, q["id"], q["word"])
+    body = client.get("/api/parent/summary", headers={"X-Parent-Pin": PIN}).json()
+    assert body["spelling"] == {"attempts": 1, "correct": 1}

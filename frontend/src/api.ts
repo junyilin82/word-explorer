@@ -1,4 +1,4 @@
-export type Level = 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create'
+export type Level = 'remember' | 'spell' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create'
 
 export interface WordCard {
   word: string
@@ -9,7 +9,7 @@ export interface WordCard {
 
 export interface Question {
   id: number
-  kind: 'choice' | 'written'
+  kind: 'choice' | 'spelling' | 'written'
   word: string
   level: Level
   prompt: string
@@ -73,6 +73,7 @@ export interface Collection {
 
 export interface ParentSummary {
   grade: number
+  spelling: { attempts: number; correct: number }
   available_grades: number[]
   progress: Progress
   tests: { week: string; grade: number; score_percent: number }[]
@@ -122,6 +123,12 @@ export const submitAnswer = (questionId: number, choice: number) =>
   request<Question>(`/api/questions/${questionId}/answer`, {
     method: 'POST',
     body: JSON.stringify({ choice }),
+  })
+
+export const submitSpelling = (questionId: number, spelling: string) =>
+  request<Question>(`/api/questions/${questionId}/spell`, {
+    method: 'POST',
+    body: JSON.stringify({ spelling }),
   })
 
 export const submitResponse = (questionId: number, response: string) =>

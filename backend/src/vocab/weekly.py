@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from vocab import leveling
 from vocab.grading import MAX_SCORE
-from vocab.questions import Question, build_blitz, build_test
+from vocab.questions import Question, QuestionKind, build_blitz, build_test
 from vocab.store import Session, SessionKind, Store, StoredQuestion
 from vocab.words import WordBank
 
@@ -87,12 +87,19 @@ def score_test(store: Store, bank: WordBank, session: Session) -> None:
 
 
 def score_percent(questions: list[StoredQuestion]) -> float:
-    """A choice is worth one point; a written answer up to one point by its score."""
+    """A choice is worth one point; a written answer up to one point by its score.
+
+    Spelling doesn't count, so a hard-to-spell week can't hold back the vocabulary
+    level.
+    """
+    scored = [q for q in questions if q.question.kind != QuestionKind.SPELLING]
     points = sum(
-        (q.score or 0) / MAX_SCORE if q.question.is_written else float(bool(q.correct))
-        for q in questions
+        (q.score or 0) / MAX_SCORE
+        if q.question.kind == QuestionKind.WRITTEN
+        else float(bool(q.correct))
+        for q in scored
     )
-    return round(100 * points / len(questions), 1)
+    return round(100 * points / len(scored), 1)
 
 
 def blitz_deck(

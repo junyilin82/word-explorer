@@ -5,7 +5,7 @@ import pytest
 
 from vocab import weekly
 from vocab.lessons import todays_session
-from vocab.questions import Level, Question
+from vocab.questions import Level, Question, QuestionKind
 from vocab.store import SessionKind, Store, StoredQuestion
 from vocab.words import load_word_bank
 
@@ -73,7 +73,9 @@ def _take_test(store: Store, week_monday: date, all_correct: bool) -> None:
     saturday = week_monday.replace(day=week_monday.day + 5)
     test = weekly.weekly_test(store, BANK, saturday, random.Random(1))
     for q in test.questions:
-        if q.question.is_written:
+        if q.question.kind == QuestionKind.SPELLING:
+            store.record_spelling(q.id, q.question.word, True)
+        elif q.question.kind == QuestionKind.WRITTEN:
             score = 2 if all_correct else 0
             store.record_response(q.id, "answer", "fb", score, score > 0)
         else:
@@ -123,3 +125,10 @@ def test_record_blitz_returns_weeks_best(store: Store) -> None:
     assert weekly.record_blitz(store, SAT, 4, now) == 7
     assert weekly.week_status(store, SAT).blitz_best == 7
     assert store.blitz_best_total() == 7
+
+
+def test_score_percent_ignores_spelling() -> None:
+    spelling = StoredQuestion(
+        2, 1, Question("w", Level.SPELL, "p"), None, "wrng", None, None, False
+    )
+    assert weekly.score_percent([_stored(False, correct=True), spelling]) == 100

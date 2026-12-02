@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Question, Today, WeeklyTest } from './api'
-import { countCorrect, firstUnanswered, isAnswered, levelChange, resumeScreen, withAnswer } from './lesson'
+import {
+  countCorrect,
+  firstUnanswered,
+  isAnswered,
+  levelChange,
+  resumeScreen,
+  spellingDiff,
+  withAnswer,
+} from './lesson'
 
 function question(id: number, chosen: number | null = null, correct: boolean | null = null): Question {
   return {
@@ -96,5 +104,33 @@ describe('levelChange', () => {
   it('is null when the level stayed or the test is unfinished', () => {
     expect(levelChange(test(true, 4, 4))).toBeNull()
     expect(levelChange(test(false, 4, 5))).toBeNull()
+  })
+})
+
+describe('spellingDiff', () => {
+  const missed = (attempt: string, word: string) =>
+    spellingDiff(attempt, word)
+      .filter((l) => !l.ok)
+      .map((l) => l.char)
+      .join('')
+
+  it('marks nothing for a correct spelling, ignoring case and spaces', () => {
+    expect(missed(' Fragile ', 'fragile')).toBe('')
+  })
+
+  it('marks a wrong letter', () => {
+    expect(missed('reluctent', 'reluctant')).toBe('a')
+  })
+
+  it('marks a missing letter without blaming the rest of the word', () => {
+    expect(missed('acomplish', 'accomplish')).toBe('c')
+  })
+
+  it('handles an extra letter', () => {
+    expect(missed('fragille', 'fragile')).toBe('')
+  })
+
+  it('marks everything for an empty attempt', () => {
+    expect(missed('', 'calm')).toBe('calm')
   })
 })

@@ -258,6 +258,13 @@ class Store:
                 (chosen, correct, question_id),
             )
 
+    def record_spelling(self, question_id: int, attempt: str, correct: bool) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE questions SET response = ?, correct = ? WHERE id = ?",
+                (attempt, correct, question_id),
+            )
+
     def record_response(
         self, question_id: int, response: str, feedback: str, score: int, correct: bool
     ) -> None:
@@ -308,10 +315,20 @@ class Store:
 
     # Progress
 
-    def correct_choice_count(self) -> int:
+    def app_graded_correct_count(self) -> int:
+        """Correct multiple-choice and spelling answers."""
         return self._conn.execute(
-            "SELECT COUNT(*) FROM questions WHERE chosen IS NOT NULL AND correct = 1"
+            "SELECT COUNT(*) FROM questions"
+            f" WHERE correct = 1 AND level NOT IN {_AI_GRADED_LEVELS}"
         ).fetchone()[0]
+
+    def spelling_accuracy(self) -> tuple[int, int]:
+        """Returns (attempts, correct) over all spelling questions."""
+        row = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(correct), 0) FROM questions"
+            " WHERE level = 'spell' AND correct IS NOT NULL"
+        ).fetchone()
+        return row[0], row[1]
 
     def written_score_total(self) -> int:
         return self._conn.execute(
@@ -408,13 +425,14 @@ class Store:
             for r in self._conn.execute(
                 "SELECT day, kind, level, prompt, response, feedback, score"
                 " FROM questions JOIN sessions ON sessions.id = session_id"
-                " WHERE response IS NOT NULL"
+                f" WHERE level IN {_AI_GRADED_LEVELS} AND response IS NOT NULL"
                 " ORDER BY day DESC, questions.position DESC LIMIT ?",
                 (limit,),
             )
         ]
 
 
+_AI_GRADED_LEVELS = "('evaluate', 'create')"
 _LESSON_WORDS = (
     "SELECT word FROM session_words JOIN sessions ON sessions.id = session_id"
     " WHERE kind = 'lesson'"

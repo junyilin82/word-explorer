@@ -17,6 +17,7 @@ A web app for a 4th grader to learn 3 new words a day. Practice climbs Bloom's p
    | Level      | Activity                                                       | Graded by |
    |------------|----------------------------------------------------------------|-----------|
    | Remember   | Match each word to its meaning                                 | App       |
+   | Spell      | Hear the word (meaning shown as a hint) and type it            | App       |
    | Understand | Pick the sentence that uses the word correctly                 | App       |
    | Apply      | Fill in the blank in a new situation                           | App       |
    | Analyze    | Odd one out / rank synonyms by strength                        | App       |
@@ -33,8 +34,9 @@ Shown on Saturday and Sunday, in place of a new lesson, once the week has words.
 
 - **Word Blitz**: 60 seconds of "which word means this?" over the week's words plus up
   to 5 older ones. Only each week's best score earns XP (5 per word).
-- **Weekly test**: one question per word at a random level, plus 2 evaluate and 1 create
-  questions. Written answers earn partial credit. The score drives leveling.
+- **Weekly test**: one question per word at a random level, plus 3 spelling, 2 evaluate
+  and 1 create questions. Written answers earn partial credit. The score drives leveling;
+  spelling is left out of it so hard spelling can't hold back the vocabulary level.
 - **Spaced review**: each weekday lesson starts with a warm-up question on a word taught
   7 days ago and one taught 21 days ago.
 
@@ -60,6 +62,7 @@ The PIN is `PARENT_PIN` in `.env`; without it the parent view is off.
 - Weekly test scores over time and the current level.
 - Words he struggles with (lowest accuracy).
 - His written answers (evaluate/create) side by side with the AI feedback.
+- Spelling accuracy.
 - Level override.
 
 ## Content

@@ -32,7 +32,7 @@ def test_migrates_a_milestone_two_database(tmp_path: Path) -> None:
     assert lesson.week == date(2026, 11, 30)
     assert lesson.words == ["reluctant"]
     assert lesson.completed
-    assert store.correct_choice_count() == 1
+    assert store.app_graded_correct_count() == 1
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
 
 

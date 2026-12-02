@@ -38,7 +38,8 @@ class WordCard(BaseModel):
 
 class QuestionView(BaseModel):
     id: int
-    kind: Literal["choice", "written"]
+    kind: Literal["choice", "spelling", "written"]
+    # Spelling questions need the word so the browser can read it aloud.
     word: str
     level: str
     prompt: str
@@ -61,6 +62,10 @@ class TodayResponse(BaseModel):
 
 class AnswerRequest(BaseModel):
     choice: int
+
+
+class SpellRequest(BaseModel):
+    spelling: str = Field(min_length=1, max_length=40)
 
 
 class RespondRequest(BaseModel):
@@ -149,8 +154,14 @@ class WrittenAnswerView(BaseModel):
     score: int
 
 
+class SpellingAccuracyView(BaseModel):
+    attempts: int
+    correct: int
+
+
 class ParentSummary(BaseModel):
     grade: int
+    spelling: SpellingAccuracyView
     available_grades: list[int]
     progress: ProgressResponse
     tests: list[TestResultView]
@@ -219,10 +230,18 @@ def create_app(
             )
         return _question_view(answered)
 
+    @app.post("/api/questions/{question_id}/spell")
+    def spell(question_id: int, body: SpellRequest, store: StoreDep) -> QuestionView:
+        with _http_errors():
+            answered = lessons.spell_question(
+                store, bank, question_id, body.spelling, clock()
+            )
+        return _question_view(answered)
+
     def progress_of(store: Store) -> ProgressResponse:
         return ProgressResponse(
             xp=progress.xp(
-                store.correct_choice_count(),
+                store.app_graded_correct_count(),
                 store.written_score_total(),
                 store.blitz_best_total(),
             ),
@@ -250,8 +269,10 @@ def create_app(
 
     @app.get("/api/parent/summary", dependencies=[ParentDep])
     def parent_summary(store: StoreDep) -> ParentSummary:
+        attempts, correct = store.spelling_accuracy()
         return ParentSummary(
             grade=weekly.current_grade(store),
+            spelling=SpellingAccuracyView(attempts=attempts, correct=correct),
             available_grades=bank.grades,
             progress=progress_of(store),
             tests=[
@@ -361,7 +382,7 @@ def _question_view(stored: StoredQuestion) -> QuestionView:
     q = stored.question
     return QuestionView(
         id=stored.id,
-        kind="written" if q.is_written else "choice",
+        kind=q.kind,
         word=q.word,
         level=q.level,
         prompt=q.prompt,

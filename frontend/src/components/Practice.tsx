@@ -1,6 +1,9 @@
 import { useState } from 'react'
-import { submitAnswer, submitResponse, type Question } from '../api'
+import { submitAnswer, submitResponse, submitSpelling, type Question } from '../api'
 import { firstUnanswered, isAnswered, LEVELS } from '../lesson'
+import { SpellingAnswer } from './SpellingAnswer'
+
+const RETRY = 'Oops, that did not go through. Try again!'
 
 interface Props {
   questions: Question[]
@@ -39,15 +42,22 @@ export function Practice({ questions, onAnswered, onDone }: Props) {
         {level.icon} {level.label}
       </span>
       <h2 className="prompt">{question.prompt}</h2>
-      {question.kind === 'choice' ? (
+      {question.kind === 'choice' && (
         <ChoiceOptions
           question={question}
           disabled={submitting}
-          onChoose={(choice) =>
-            submit(() => submitAnswer(question.id, choice), 'Oops, that did not go through. Try again!')
-          }
+          onChoose={(choice) => submit(() => submitAnswer(question.id, choice), RETRY)}
         />
-      ) : (
+      )}
+      {question.kind === 'spelling' && (
+        <SpellingAnswer
+          key={question.id}
+          question={question}
+          submitting={submitting}
+          onSubmit={(text) => submit(() => submitSpelling(question.id, text), RETRY)}
+        />
+      )}
+      {question.kind === 'written' && (
         <WrittenAnswer
           key={question.id}
           question={question}
@@ -128,6 +138,9 @@ function WrittenAnswer({ question, submitting, onSubmit }: WrittenProps) {
 function feedbackText(question: Question): string {
   if (question.kind === 'written') {
     return `${'⭐'.repeat(question.score ?? 0)} ${question.feedback ?? ''}`.trim()
+  }
+  if (question.kind === 'spelling') {
+    return question.correct ? 'Perfect spelling! ⭐' : 'Almost! The red letters are the tricky ones. ✏️'
   }
   return question.correct ? 'Great job! ⭐' : 'Not quite — the green one is right. You got this! 💪'
 }

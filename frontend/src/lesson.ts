@@ -13,6 +13,7 @@ export type Screen =
 
 export const LEVELS: Record<Level, { label: string; icon: string }> = {
   remember: { label: 'Remember', icon: '🧠' },
+  spell: { label: 'Spell', icon: '✏️' },
   understand: { label: 'Understand', icon: '💡' },
   apply: { label: 'Apply', icon: '🔧' },
   analyze: { label: 'Analyze', icon: '🔍' },
@@ -50,4 +51,34 @@ export function withAnswer<T extends { questions: Question[]; completed: boolean
 export function levelChange(test: WeeklyTest): 'up' | 'down' | null {
   if (!test.completed || test.current_grade === test.grade) return null
   return test.current_grade > test.grade ? 'up' : 'down'
+}
+
+/**
+ * Marks each letter of the correct word as matched or missed in the attempt, using
+ * the longest common subsequence so one extra or missing letter doesn't make every
+ * later letter look wrong.
+ */
+export function spellingDiff(attempt: string, word: string): { char: string; ok: boolean }[] {
+  const a = attempt.trim().toLowerCase()
+  const w = word.toLowerCase()
+  const lcs = Array.from({ length: w.length + 1 }, () => new Array<number>(a.length + 1).fill(0))
+  for (let i = w.length - 1; i >= 0; i--) {
+    for (let j = a.length - 1; j >= 0; j--) {
+      lcs[i][j] = w[i] === a[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1])
+    }
+  }
+  const result: { char: string; ok: boolean }[] = []
+  let i = 0
+  let j = 0
+  while (i < w.length) {
+    if (j < a.length && w[i] === a[j]) {
+      result.push({ char: word[i++], ok: true })
+      j++
+    } else if (j < a.length && lcs[i][j + 1] >= lcs[i + 1][j]) {
+      j++ // skip an extra letter in the attempt
+    } else {
+      result.push({ char: word[i++], ok: false })
+    }
+  }
+  return result
 }
