@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  fetchLesson,
   fetchProgress,
   fetchToday,
   fetchWeek,
   startWeeklyTest,
   type Progress,
   type Question,
-  type Today,
+  type Lesson,
   type Week,
   type WeeklyTest,
 } from './api'
 import { Blitz } from './components/Blitz'
+import { CatchUp } from './components/CatchUp'
 import { Collection } from './components/Collection'
 import { Done } from './components/Done'
 import { LearnCards } from './components/LearnCards'
@@ -24,7 +26,9 @@ import './App.css'
 
 export default function App() {
   const [week, setWeek] = useState<Week | null>(null)
-  const [today, setToday] = useState<Today | null>(null)
+  const [today, setToday] = useState<Lesson | null>(null)
+  // The lesson being worked on: today's, or a missed day being caught up.
+  const [lesson, setLesson] = useState<Lesson | null>(null)
   const [test, setTest] = useState<WeeklyTest | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [screen, setScreen] = useState<Screen>('home')
@@ -55,6 +59,15 @@ export default function App() {
     refreshProgress()
   }
 
+  const openLesson = (opened: Lesson) => {
+    setLesson(opened)
+    setScreen(resumeScreen(opened))
+  }
+
+  const catchUp = (day: string) => {
+    fetchLesson(day).then(openLesson, fail)
+  }
+
   const openTest = () => {
     startWeeklyTest().then((t) => {
       setTest(t)
@@ -72,7 +85,7 @@ export default function App() {
   }
 
   const handleAnswered = (answered: Question) => {
-    setToday((current) => current && withAnswer(current, answered))
+    setLesson((current) => current && withAnswer(current, answered))
     refreshProgress()
   }
 
@@ -94,7 +107,13 @@ export default function App() {
         </nav>
       </header>
       {screen === 'home' && week.weekend_challenge && (
-        <WeekendHome week={week} progress={progress} onBlitz={() => setScreen('blitz')} onTest={openTest} />
+        <WeekendHome
+          week={week}
+          progress={progress}
+          onBlitz={() => setScreen('blitz')}
+          onTest={openTest}
+          onCatchUp={catchUp}
+        />
       )}
       {screen === 'home' && today && (
         <section className="panel center">
@@ -103,17 +122,23 @@ export default function App() {
           {today.words.length === 0 ? (
             <p>You've learned every word we have. Amazing! 🎓</p>
           ) : (
-            <button className="primary big" onClick={() => setScreen(resumeScreen(today))}>
+            <button className="primary big" onClick={() => openLesson(today)}>
               {today.completed ? "See today's results" : `Start today's ${today.words.length} words 🚀`}
             </button>
           )}
+          <CatchUp days={week.catch_up_days} onCatchUp={catchUp} />
         </section>
       )}
-      {screen === 'learn' && today && <LearnCards words={today.words} onDone={() => setScreen('practice')} />}
-      {screen === 'practice' && today && (
-        <Practice questions={today.questions} onAnswered={handleAnswered} onDone={() => setScreen('done')} />
+      {screen === 'learn' && lesson && <LearnCards words={lesson.words} onDone={() => setScreen('practice')} />}
+      {screen === 'practice' && lesson && (
+        <Practice
+          key={lesson.day}
+          questions={lesson.questions}
+          onAnswered={handleAnswered}
+          onDone={() => setScreen('done')}
+        />
       )}
-      {screen === 'done' && today && <Done today={today} progress={progress} onHome={goHome} />}
+      {screen === 'done' && lesson && <Done lesson={lesson} progress={progress} onHome={goHome} />}
       {screen === 'blitz' && <Blitz previousBest={week.blitz_best} onExit={goHome} />}
       {screen === 'test' && test && (
         <Practice questions={test.questions} onAnswered={handleTestAnswered} onDone={finishTest} />

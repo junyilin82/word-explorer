@@ -25,6 +25,7 @@ class WeekStatus:
     words: list[str]
     test: Session | None
     blitz_best: int | None
+    catch_up_days: list[date]
 
 
 def week_start(day: date) -> date:
@@ -45,7 +46,23 @@ def week_status(store: Store, today: date) -> WeekStatus:
         words=words,
         test=store.get_test(week),
         blitz_best=store.blitz_best(week),
+        catch_up_days=catch_up_days(store, today),
     )
+
+
+def catch_up_days(store: Store, today: date) -> list[date]:
+    """Weekdays earlier this week whose lesson was skipped or left unfinished.
+
+    Days before the very first lesson don't count, and once the weekly test has
+    started its words are fixed, so there's nothing left to catch up.
+    """
+    lesson_days = store.lesson_days()
+    week = week_start(today)
+    if not lesson_days or store.get_test(week) is not None:
+        return []
+    first = max(week, min(lesson_days))
+    days = (first + timedelta(days=i) for i in range((today - first).days))
+    return [d for d in days if d.weekday() < 5 and not lesson_days.get(d)]
 
 
 def weekly_test(

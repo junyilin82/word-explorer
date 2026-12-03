@@ -6,6 +6,9 @@ See
 [SPEC.md](SPEC.md) for the full plan and milestones.
 
 - **Weekdays**: 3 new words, a warm-up on words from 1 and 3 weeks ago, then practice.
+  A new lesson unlocks at midnight (the laptop's clock).
+- **Catch up**: a missed or unfinished weekday shows a "Catch up" button until the
+  weekly test starts, so the streak and the week's words stay complete.
 - **Weekends**: the Weekend Challenge: a 60-second Word Blitz game and a weekly test.
 - **Leveling**: two weekly tests in a row at ≥ 85% move to the next grade's words; two
   below 60% move back a grade.

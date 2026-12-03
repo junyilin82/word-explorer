@@ -405,6 +405,15 @@ class Store:
             "SELECT COALESCE(SUM(score), 0) FROM questions"
         ).fetchone()[0]
 
+    def lesson_days(self) -> dict[date, bool]:
+        """Maps each day with a lesson to whether it was completed."""
+        return {
+            date.fromisoformat(r["day"]): r["completed_at"] is not None
+            for r in self._conn.execute(
+                "SELECT day, completed_at FROM sessions WHERE kind = 'lesson'"
+            )
+        }
+
     def completed_lesson_days(self) -> set[date]:
         return {
             date.fromisoformat(r["day"])

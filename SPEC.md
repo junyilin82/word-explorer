@@ -43,6 +43,9 @@ Shown on Saturday and Sunday, in place of a new lesson, once the week has words.
   spelling is left out of it so hard spelling can't hold back the vocabulary level.
 - **Spaced review**: each weekday lesson starts with a warm-up question on a word taught
   7 days ago and one taught 21 days ago.
+- **Catch up**: earlier weekdays this week with no finished lesson (from the first
+  lesson ever on) can be done later, with the next words in the bank. Finishing one
+  counts for its own day, so it repairs the streak. Closed once the weekly test starts.
 
 ## Leveling
 

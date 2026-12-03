@@ -1,4 +1,5 @@
 import type { Progress, Week } from '../api'
+import { CatchUp } from './CatchUp'
 import { StatsBar } from './StatsBar'
 
 interface Props {
@@ -6,9 +7,10 @@ interface Props {
   progress: Progress
   onBlitz: () => void
   onTest: () => void
+  onCatchUp: (day: string) => void
 }
 
-export function WeekendHome({ week, progress, onBlitz, onTest }: Props) {
+export function WeekendHome({ week, progress, onBlitz, onTest, onCatchUp }: Props) {
   const test = week.test
   const testLabel = test?.completed ? 'See my results' : test ? 'Keep going →' : 'Start the test 📝'
 
@@ -24,6 +26,7 @@ export function WeekendHome({ week, progress, onBlitz, onTest }: Props) {
           </li>
         ))}
       </ul>
+      <CatchUp days={week.catch_up_days} onCatchUp={onCatchUp} />
       <div className="challenge-grid">
         <div className="challenge">
           <h2>⚡ Word Blitz</h2>

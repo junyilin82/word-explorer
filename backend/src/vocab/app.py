@@ -6,7 +6,7 @@ import random
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -61,7 +61,7 @@ class QuestionView(BaseModel):
     answer: int | None
 
 
-class TodayResponse(BaseModel):
+class LessonResponse(BaseModel):
     day: str
     words: list[WordCard]
     questions: list[QuestionView]
@@ -103,6 +103,7 @@ class WeekResponse(BaseModel):
     words: list[WordCard]
     test: WeeklyTestView | None
     blitz_best: int | None
+    catch_up_days: list[str]
 
 
 class BlitzCard(BaseModel):
@@ -211,9 +212,22 @@ def create_app(
     ParentDep = Depends(require_parent)
 
     @app.get("/api/today")
-    def today(store: StoreDep) -> TodayResponse:
+    def today(store: StoreDep) -> LessonResponse:
         session = lessons.todays_session(store, bank, clock().date(), random.Random())
-        return TodayResponse(
+        return _lesson_response(session)
+
+    @app.get("/api/lessons/{day}")
+    def catch_up(day: date, store: StoreDep) -> LessonResponse:
+        try:
+            session = lessons.catch_up_session(
+                store, bank, day, clock().date(), random.Random()
+            )
+        except lessons.NotACatchUpDayError as e:
+            raise HTTPException(409, "Nothing to catch up on that day") from e
+        return _lesson_response(session)
+
+    def _lesson_response(session: Session) -> LessonResponse:
+        return LessonResponse(
             day=session.day.isoformat(),
             words=[WordCard.from_word(bank.get(w)) for w in session.words],
             questions=[_question_view(q) for q in session.questions],
@@ -317,6 +331,7 @@ def create_app(
             words=[WordCard.from_word(bank.get(w)) for w in status.words],
             test=status.test and _test_view(store, status.test),
             blitz_best=status.blitz_best,
+            catch_up_days=[d.isoformat() for d in status.catch_up_days],
         )
 
     @app.post("/api/week/test")

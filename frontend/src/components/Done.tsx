@@ -1,16 +1,16 @@
-import type { Progress, Today } from '../api'
+import type { Lesson, Progress } from '../api'
 import { countCorrect } from '../lesson'
 import { StatsBar } from './StatsBar'
 
 interface Props {
-  today: Today
+  lesson: Lesson
   progress: Progress
   onHome: () => void
 }
 
-export function Done({ today, progress, onHome }: Props) {
-  const correct = countCorrect(today.questions)
-  const total = today.questions.length
+export function Done({ lesson, progress, onHome }: Props) {
+  const correct = countCorrect(lesson.questions)
+  const total = lesson.questions.length
 
   return (
     <section className="panel center">
@@ -20,9 +20,9 @@ export function Done({ today, progress, onHome }: Props) {
         {correct} / {total} correct
       </p>
       <StatsBar progress={progress} />
-      <p>Today you learned:</p>
+      <p>You learned:</p>
       <ul className="chips">
-        {today.words.map((w) => (
+        {lesson.words.map((w) => (
           <li key={w.word} className="chip">
             {w.word}
           </li>

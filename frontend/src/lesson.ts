@@ -1,4 +1,4 @@
-import type { Level, Question, Today, WeeklyTest } from './api'
+import type { Lesson, Level, Question, WeeklyTest } from './api'
 
 export type Screen =
   | 'home'
@@ -26,9 +26,9 @@ export function isAnswered(question: Question): boolean {
 }
 
 /** Where to resume when the lesson is (re)opened. */
-export function resumeScreen(today: Today): Screen {
-  if (today.completed) return 'done'
-  return today.questions.some(isAnswered) ? 'practice' : 'learn'
+export function resumeScreen(lesson: Lesson): Screen {
+  if (lesson.completed) return 'done'
+  return lesson.questions.some(isAnswered) ? 'practice' : 'learn'
 }
 
 /** Where to resume: the first question with something left to do. */
@@ -103,4 +103,10 @@ export function feedbackFor(question: Question): { text: string; good: boolean }
   if (question.can_retry) return { text: 'Not quite. Try again! 🤔', good }
   if (question.retry_correct) return { text: 'You got it on the second try! 👍', good }
   return { text: "The green one is the answer. You'll get it next time! 💪", good }
+}
+
+/** "2026-12-01" → "Tuesday", read as a local date so the time zone can't shift it. */
+export function weekdayName(day: string): string {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(year, month - 1, date).toLocaleDateString('en-US', { weekday: 'long' })
 }

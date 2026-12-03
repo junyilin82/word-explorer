@@ -356,6 +356,36 @@ def _finish_lesson(client: TestClient) -> None:
         _answer(client, q)
 
 
+def test_week_lists_missed_days(client: TestClient, clock: Clock) -> None:
+    client.get("/api/today")
+    clock.now = datetime(2026, 12, 4, 16, 0)
+    assert client.get("/api/week").json()["catch_up_days"] == [
+        "2026-12-02",
+        "2026-12-03",
+    ]
+
+
+def test_catching_up_a_missed_day_teaches_new_words(
+    client: TestClient, clock: Clock
+) -> None:
+    first = {w["word"] for w in client.get("/api/today").json()["words"]}
+    _finish_lesson(client)
+    clock.now = datetime(2026, 12, 4, 16, 0)
+    body = client.get("/api/lessons/2026-12-03").json()
+    assert body["day"] == "2026-12-03"
+    assert first.isdisjoint(w["word"] for w in body["words"])
+    for q in body["questions"]:
+        _answer(client, q)
+    assert client.get("/api/week").json()["catch_up_days"] == []
+    assert client.get("/api/progress").json()["streak"] == 2
+
+
+def test_catch_up_rejects_days_with_nothing_to_catch_up(client: TestClient) -> None:
+    client.get("/api/today")
+    assert client.get("/api/lessons/2026-12-02").status_code == 409
+    assert client.get("/api/lessons/2026-12-01").status_code == 409
+
+
 def test_collection_starts_empty_with_locked_badges(client: TestClient) -> None:
     body = client.get("/api/collection").json()
     assert body["words"] == []

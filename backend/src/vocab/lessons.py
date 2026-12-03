@@ -36,10 +36,26 @@ class WrongQuestionKindError(Exception):
     pass
 
 
+class NotACatchUpDayError(Exception):
+    pass
+
+
 def todays_session(
     store: Store, bank: WordBank, today: date, rng: random.Random
 ) -> Session:
-    session = store.get_lesson(today)
+    return _lesson_on(store, bank, today, rng)
+
+
+def catch_up_session(
+    store: Store, bank: WordBank, day: date, today: date, rng: random.Random
+) -> Session:
+    if day not in weekly.catch_up_days(store, today):
+        raise NotACatchUpDayError(day)
+    return _lesson_on(store, bank, day, rng)
+
+
+def _lesson_on(store: Store, bank: WordBank, day: date, rng: random.Random) -> Session:
+    session = store.get_lesson(day)
     if session is not None:
         return session
     grade = weekly.current_grade(store)
@@ -47,7 +63,7 @@ def todays_session(
     review = [
         bank.get(rng.choice(past))
         for days in REVIEW_AFTER_DAYS
-        if (past := store.lesson_words_on(today - timedelta(days=days)))
+        if (past := store.lesson_words_on(day - timedelta(days=days)))
     ]
     questions = [
         *build_warmup(review, bank.words, rng),
@@ -56,15 +72,15 @@ def todays_session(
     try:
         return store.create_session(
             SessionKind.LESSON,
-            today,
-            weekly.week_start(today),
+            day,
+            weekly.week_start(day),
             grade,
             [w.word for w in words],
             questions,
         )
     except sqlite3.IntegrityError:
-        # A concurrent request created today's session first.
-        session = store.get_lesson(today)
+        # A concurrent request created this day's session first.
+        session = store.get_lesson(day)
         assert session is not None
         return session
 

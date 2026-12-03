@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Question, Today, WeeklyTest } from './api'
+import type { Lesson, Question, WeeklyTest } from './api'
 import {
   canMoveOn,
   countCorrect,
@@ -9,6 +9,7 @@ import {
   levelChange,
   resumeScreen,
   spellingDiff,
+  weekdayName,
   withAnswer,
 } from './lesson'
 
@@ -37,21 +38,21 @@ function question(id: number, chosen: number | null = null, correct: boolean | n
   }
 }
 
-function today(questions: Question[], completed = false): Today {
+function lesson(questions: Question[], completed = false): Lesson {
   return { day: '2026-12-02', words: [], questions, completed }
 }
 
 describe('resumeScreen', () => {
   it('starts with the word cards on a fresh day', () => {
-    expect(resumeScreen(today([question(1)]))).toBe('learn')
+    expect(resumeScreen(lesson([question(1)]))).toBe('learn')
   })
 
   it('resumes practice once any question is answered', () => {
-    expect(resumeScreen(today([question(1, 0, true), question(2)]))).toBe('practice')
+    expect(resumeScreen(lesson([question(1, 0, true), question(2)]))).toBe('practice')
   })
 
   it('shows the finish screen for a completed day', () => {
-    expect(resumeScreen(today([question(1, 0, true)], true))).toBe('done')
+    expect(resumeScreen(lesson([question(1, 0, true)], true))).toBe('done')
   })
 })
 
@@ -77,7 +78,7 @@ describe('countCorrect', () => {
 
 describe('withAnswer', () => {
   it('replaces the answered question and keeps the rest', () => {
-    const before = today([question(1), question(2)])
+    const before = lesson([question(1), question(2)])
     const after = withAnswer(before, question(1, 0, true))
     expect(after.questions[0].correct).toBe(true)
     expect(after.questions[1]).toBe(before.questions[1])
@@ -85,7 +86,7 @@ describe('withAnswer', () => {
   })
 
   it('marks the day complete after the last answer', () => {
-    const after = withAnswer(today([question(1, 0, true), question(2)]), question(2, 1, false))
+    const after = withAnswer(lesson([question(1, 0, true), question(2)]), question(2, 1, false))
     expect(after.completed).toBe(true)
   })
 })
@@ -179,5 +180,12 @@ describe('feedbackFor', () => {
   it('asks to retype a misspelled word', () => {
     const spelling = { ...question(1), kind: 'spelling' as const, response: 'oberve', correct: false }
     expect(feedbackFor(spelling).text).toContain('type it the right way')
+  })
+})
+
+describe('weekdayName', () => {
+  it('names the day of an ISO date', () => {
+    expect(weekdayName('2026-12-01')).toBe('Tuesday')
+    expect(weekdayName('2026-12-04')).toBe('Friday')
   })
 })

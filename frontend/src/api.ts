@@ -32,7 +32,7 @@ export interface Question {
   answer: number | null
 }
 
-export interface Today {
+export interface Lesson {
   day: string
   words: WordCard[]
   questions: Question[]
@@ -62,6 +62,8 @@ export interface Week {
   words: WordCard[]
   test: WeeklyTest | null
   blitz_best: number | null
+  /** Earlier weekdays this week whose lesson was skipped or left unfinished. */
+  catch_up_days: string[]
 }
 
 export interface CollectionWord extends WordCard {
@@ -125,7 +127,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
-export const fetchToday = () => request<Today>('/api/today')
+export const fetchToday = () => request<Lesson>('/api/today')
+
+export const fetchLesson = (day: string) => request<Lesson>(`/api/lessons/${day}`)
 
 export const fetchProgress = () => request<Progress>('/api/progress')
 

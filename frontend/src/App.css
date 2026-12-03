@@ -618,3 +618,17 @@
   color: var(--wrong);
   text-decoration: underline;
 }
+
+/* Catch-up */
+.catch-up {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin: 16px 0;
+}
+
+.catch-up .actions {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 8px;
+}
