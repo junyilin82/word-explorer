@@ -99,6 +99,51 @@ export interface ParentSummary {
     feedback: string
     score: number
   }[]
+  debates: { day: string; motion: string; believed_side: Side | null; side: Side | null; turns: DebateTurn[] }[]
+}
+
+export type Side = 'for' | 'against'
+
+export type DebateStage = 'warmup' | 'side' | 'opening' | 'rebuttal' | 'closing' | 'judge' | 'done'
+
+export interface DebateTurn {
+  stage: DebateStage
+  level: Level
+  argument: string
+  score: number
+  did_well: string
+  improve: string
+  tip: string
+  opponent_reply: string | null
+  vocab_words: string[]
+}
+
+export interface Debate {
+  id: number
+  day: string
+  motion: string
+  skill: {
+    name: string
+    explanation: string
+    example: string
+    check_prompt: string
+    check_options: string[]
+    /** Revealed only after the warm-up is answered. */
+    check_answer: number | null
+  }
+  warmup_choice: number | null
+  warmup_correct: boolean | null
+  believed_side: Side | null
+  side: Side | null
+  stage: DebateStage
+  /** What to write now, during a writing turn. */
+  prompt: string | null
+  level: Level | null
+  turns: DebateTurn[]
+  completed: boolean
+  streak: number
+  /** This week's words, which earn bonus XP in an argument. */
+  week_words: string[]
 }
 
 export interface BlitzCard {
@@ -176,4 +221,24 @@ export const setParentGrade = (pin: string, grade: number) =>
     method: 'PUT',
     headers: parentHeaders(pin),
     body: JSON.stringify({ grade }),
+  })
+
+export const fetchDebate = () => request<Debate>('/api/debate/today')
+
+export const submitWarmup = (debateId: number, choice: number) =>
+  request<Debate>(`/api/debate/${debateId}/warmup`, {
+    method: 'POST',
+    body: JSON.stringify({ choice }),
+  })
+
+export const chooseSide = (debateId: number, believed: Side) =>
+  request<Debate>(`/api/debate/${debateId}/side`, {
+    method: 'POST',
+    body: JSON.stringify({ believed }),
+  })
+
+export const submitArgument = (debateId: number, stage: DebateStage, argument: string) =>
+  request<Debate>(`/api/debate/${debateId}/argue`, {
+    method: 'POST',
+    body: JSON.stringify({ stage, argument }),
   })

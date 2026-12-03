@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { submitAnswer, submitResponse, submitSpelling, type Question } from '../api'
 import { canMoveOn, feedbackFor, firstUnfinished, isAnswered, LEVELS } from '../lesson'
+import { ChoicePicker } from './ChoicePicker'
 import { SpellingAnswer } from './SpellingAnswer'
 import { WrittenAnswer } from './WrittenAnswer'
 
@@ -40,6 +41,7 @@ export function Practice({ questions, onAnswered, onDone }: Props) {
   }
 
   const feedback = question.kind !== 'written' && isAnswered(question) ? feedbackFor(question) : null
+  const feedbackLine = feedback && <p className={`feedback-line ${feedback.good ? 'right' : 'wrong'}`}>{feedback.text}</p>
 
   return (
     <section className="panel">
@@ -53,13 +55,18 @@ export function Practice({ questions, onAnswered, onDone }: Props) {
       </span>
       <h2 className="prompt">{question.prompt}</h2>
       {question.kind === 'choice' && (
-        <ChoiceOptions
-          question={question}
-          disabled={submitting}
-          onChoose={(choice) => submit(() => submitAnswer(question.id, choice), RETRY)}
-        />
+        <ChoicePicker
+          key={question.id}
+          options={question.options}
+          stateOf={(i) => optionState(question, i)}
+          locked={question.finished}
+          submitting={submitting}
+          onSubmit={(choice) => submit(() => submitAnswer(question.id, choice), RETRY)}
+        >
+          {feedbackLine}
+        </ChoicePicker>
       )}
-      {feedback && <p className={`feedback-line ${feedback.good ? 'right' : 'wrong'}`}>{feedback.text}</p>}
+      {question.kind === 'spelling' && feedbackLine}
       {question.kind === 'spelling' && (
         <SpellingAnswer
           key={question.id}
@@ -89,32 +96,6 @@ export function Practice({ questions, onAnswered, onDone }: Props) {
         </div>
       )}
     </section>
-  )
-}
-
-interface ChoiceProps {
-  question: Question
-  disabled: boolean
-  onChoose: (choice: number) => void
-}
-
-function ChoiceOptions({ question, disabled, onChoose }: ChoiceProps) {
-  return (
-    <div className="options">
-      {question.options.map((option, i) => {
-        const state = optionState(question, i)
-        return (
-          <button
-            key={option}
-            className={`option ${state}`}
-            disabled={disabled || question.finished || state === 'wrong'}
-            onClick={() => onChoose(i)}
-          >
-            {option}
-          </button>
-        )
-      })}
-    </div>
   )
 }
 

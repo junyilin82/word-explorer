@@ -74,6 +74,32 @@ _MIGRATIONS = [
     ALTER TABLE questions ADD COLUMN retry_correct INTEGER;
     ALTER TABLE questions ADD COLUMN example_answer TEXT;
     """,
+    """
+    CREATE TABLE debates (
+        id INTEGER PRIMARY KEY,
+        day TEXT NOT NULL UNIQUE,
+        topic TEXT NOT NULL,
+        skill TEXT NOT NULL,
+        grade INTEGER NOT NULL,
+        warmup_choice INTEGER,
+        warmup_correct INTEGER,
+        believed_side TEXT,
+        side TEXT,
+        completed_at TEXT
+    );
+    CREATE TABLE debate_turns (
+        debate_id INTEGER NOT NULL REFERENCES debates(id),
+        stage TEXT NOT NULL,
+        argument TEXT NOT NULL,
+        score INTEGER NOT NULL,
+        did_well TEXT NOT NULL,
+        improve TEXT NOT NULL,
+        tip TEXT NOT NULL,
+        opponent_reply TEXT,
+        vocab_words TEXT NOT NULL,
+        PRIMARY KEY (debate_id, stage)
+    );
+    """,
 ]
 
 

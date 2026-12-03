@@ -9,6 +9,7 @@ export type Screen =
   | 'test'
   | 'test-done'
   | 'collection'
+  | 'debate'
   | 'parent'
 
 export const LEVELS: Record<Level, { label: string; icon: string }> = {

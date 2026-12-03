@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { fetchCollection, type Collection as CollectionData } from '../api'
+import { BADGE_ART } from '../badgeArt'
 import { speak } from '../speech'
+import { PixelBadge } from './PixelBadge'
 
 export function Collection() {
   const [data, setData] = useState<CollectionData | null>(null)
@@ -24,7 +26,11 @@ export function Collection() {
         <div className="badge-grid">
           {data.badges.map((b) => (
             <div key={b.id} className={`badge ${b.earned ? 'earned' : 'locked'}`}>
-              <span className="badge-icon">{b.earned ? b.icon : '🔒'}</span>
+              {BADGE_ART[b.id] ? (
+                <PixelBadge art={BADGE_ART[b.id]} label={b.earned ? b.title : `${b.title} (locked)`} />
+              ) : (
+                <span className="badge-icon">{b.earned ? b.icon : '🔒'}</span>
+              )}
               <strong>{b.title}</strong>
               <span className="muted">{b.description}</span>
             </div>

@@ -4,16 +4,28 @@ from datetime import date, timedelta
 
 XP_PER_POINT = 10
 XP_PER_BLITZ_WORD = 5
+XP_PER_DEBATE_VOCAB_WORD = 5
 
 
-def xp(app_graded_correct: int, written_score_total: int, blitz_best_total: int) -> int:
-    """A correct choice or spelling is worth one point; written answers earn their AI
-    score.
+def xp(
+    app_graded_correct: int,
+    written_score_total: int,
+    blitz_best_total: int,
+    debate_points: int,
+    debate_vocab_words: int,
+) -> int:
+    """A correct choice or spelling is worth one point; written answers and debate
+    turns earn their AI score.
 
-    Word Blitz answers are quick, so they're worth half.
+    Word Blitz answers are quick, so they're worth half, as is each vocabulary word
+    used in a debate.
     """
-    points = (app_graded_correct + written_score_total) * XP_PER_POINT
-    return points + blitz_best_total * XP_PER_BLITZ_WORD
+    points = (app_graded_correct + written_score_total + debate_points) * XP_PER_POINT
+    return (
+        points
+        + blitz_best_total * XP_PER_BLITZ_WORD
+        + debate_vocab_words * XP_PER_DEBATE_VOCAB_WORD
+    )
 
 
 def streak(completed_days: set[date], today: date) -> int:

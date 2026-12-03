@@ -11,6 +11,8 @@ class Stats:
     words_learned: int
     tests_completed: int
     perfect_tests: int
+    debates_completed: int
+    flipped_debates: int
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,20 @@ _RULES = [
         "Perfect Score",
         "Get 100% on a weekly test",
         lambda s: s.perfect_tests >= 1,
+    ),
+    _Rule(
+        "first-debate",
+        "🎤",
+        "First Debate",
+        "Finish your first debate",
+        lambda s: s.debates_completed >= 1,
+    ),
+    _Rule(
+        "both-sides",
+        "⚖️",
+        "Both Sides",
+        "Finish a debate arguing the side you don't believe",
+        lambda s: s.flipped_debates >= 1,
     ),
 ]
 

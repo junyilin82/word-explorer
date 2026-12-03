@@ -144,6 +144,33 @@ export function Parent() {
           ))
         )}
       </section>
+
+      <section className="panel">
+        <h2>Debates</h2>
+        {summary.debates.length === 0 ? (
+          <p className="muted">No debates yet.</p>
+        ) : (
+          summary.debates.map((d) => (
+            <article key={d.day} className="answer-card">
+              <p className="muted">
+                {d.day} · argued {d.side?.toUpperCase()}
+                {d.side !== d.believed_side && ' (challenge: not his own view)'}
+              </p>
+              <p className="answer-prompt">{d.motion}</p>
+              {d.turns.map((t) => (
+                <div key={t.stage}>
+                  <p className="answer-response">
+                    {LEVELS[t.level].icon} {t.stage}: “{t.argument}” · {'⭐'.repeat(t.score) || '0 stars'}
+                  </p>
+                  <p className="answer-feedback">
+                    👍 {t.did_well} 🔧 {t.improve}
+                  </p>
+                </div>
+              ))}
+            </article>
+          ))
+        )}
+      </section>
     </>
   )
 }

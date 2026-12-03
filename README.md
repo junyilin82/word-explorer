@@ -9,15 +9,19 @@ See
   A new lesson unlocks at midnight (the laptop's clock).
 - **Catch up**: a missed or unfinished weekday shows a "Catch up" button until the
   weekly test starts, so the streak and the week's words stay complete.
+- **Daily debate** (🎤): one topic a day against an AI opponent: a debate-skill warm-up,
+  then opening, rebuttal, closing and judging, with coach feedback (👍 🔧 💡) after each
+  turn. Wednesdays are challenge days: argue the side you don't believe.
 - **Weekends**: the Weekend Challenge: a 60-second Word Blitz game and a weekly test.
 - **Leveling**: two weekly tests in a row at ≥ 85% move to the next grade's words; two
   below 60% move back a grade.
 - **My Words** (🏅): badges and every word learned so far.
 - **Parent view** (👪): PIN-protected (`PARENT_PIN` in `.env`). Shows test scores,
-  words to practice, written answers with the AI feedback, and lets you set the level.
+  words to practice, written answers and debates with the AI feedback, and lets you set
+  the level.
 
 Evaluate and create answers are written, and Gemini grades them (0–2 stars plus short
-feedback). The API key needs billing or prepaid credit in AI Studio; if Gemini fails, the
+feedback); Gemini also plays the debate opponent and coach. The API key needs billing or prepaid credit in AI Studio; if Gemini fails, the
 kid sees "try again" and nothing is lost. Answers are sent with `store=False` so Google
 doesn't keep them as stored conversations.
 
@@ -54,9 +58,14 @@ editing it.
 - `backend/src/vocab/data/grade*.json`: the curated word bank, one file per grade, in
   teaching order. Edit freely; `tests/unit/test_words.py` checks every entry has what the
   question types need.
+- `backend/src/vocab/data/debate_grade*.json` and `debate_skills.json`: debate topics and
+  warm-up skills, checked by `tests/unit/test_debate_bank.py`.
 - `backend/src/vocab/`: FastAPI app (`app.py`), daily lesson flow (`lessons.py`), question
   builder (`questions.py`), Gemini grader and its kid-safe instructions (`grading.py`),
   weekend challenge (`weekly.py`), leveling rules (`leveling.py`), XP/streak rules
   (`progress.py`), badges (`badges.py`), parent/collection summaries (`reports.py`),
-  SQLite store and schema migrations (`store.py`).
-- `frontend/src/`: React app. `lesson.ts` holds the screen logic; `components/` the screens.
+  SQLite store and schema migrations (`store.py`). Debate: flow (`debates.py`), topics and
+  skills (`debate_bank.py`), Gemini opponent + coach and its kid-safe instructions
+  (`debate_coach.py`), storage (`debate_store.py`).
+- `frontend/src/`: React app. `lesson.ts` and `debate.ts` hold the screen logic;
+  `components/` the screens.

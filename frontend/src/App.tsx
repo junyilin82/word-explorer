@@ -14,6 +14,7 @@ import {
 import { Blitz } from './components/Blitz'
 import { CatchUp } from './components/CatchUp'
 import { Collection } from './components/Collection'
+import { Debate } from './components/Debate'
 import { Done } from './components/Done'
 import { LearnCards } from './components/LearnCards'
 import { Parent } from './components/Parent'
@@ -126,6 +127,9 @@ export default function App() {
               {today.completed ? "See today's results" : `Start today's ${today.words.length} words 🚀`}
             </button>
           )}
+          <button className="secondary big" onClick={() => setScreen('debate')}>
+            🎤 Today's debate
+          </button>
           <CatchUp days={week.catch_up_days} onCatchUp={catchUp} />
         </section>
       )}
@@ -144,6 +148,7 @@ export default function App() {
         <Practice questions={test.questions} onAnswered={handleTestAnswered} onDone={finishTest} />
       )}
       {screen === 'test-done' && test && <TestDone test={test} onHome={goHome} />}
+      {screen === 'debate' && <Debate onProgress={refreshProgress} onHome={goHome} />}
       {screen === 'collection' && <Collection />}
       {screen === 'parent' && <Parent />}
     </main>

@@ -243,6 +243,11 @@
   cursor: default;
 }
 
+.option.picked {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
 .option.right {
   border-color: var(--right);
   background: var(--right-bg);
@@ -451,6 +456,17 @@
   font-size: 2.5rem;
 }
 
+.pixel-badge {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 4px;
+}
+
+/* Locked badges show a gray silhouette to aim for. */
+.badge.locked .pixel-badge {
+  filter: grayscale(1) brightness(0.6);
+}
+
 .word-list {
   list-style: none;
   padding: 0;
@@ -631,4 +647,112 @@
   flex-wrap: wrap;
   justify-content: center;
   margin-top: 8px;
+}
+
+/* Debate */
+.debate {
+  display: grid;
+  gap: 16px;
+}
+
+.debate-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.debate-steps li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.debate-steps li.done {
+  background: var(--right-bg);
+  color: var(--right);
+}
+
+.debate-steps li.current {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+.motion h1 {
+  display: inline;
+  margin-right: 8px;
+}
+
+.skill-card,
+.turn,
+.turn-input {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.skill-card > *,
+.turn > *,
+.turn-input > * {
+  margin: 0;
+  justify-self: stretch;
+}
+
+.skill-card .level,
+.turn .level,
+.turn-input .level {
+  justify-self: start;
+}
+
+.side-picker .actions .primary {
+  margin-left: 0;
+  flex: 1;
+}
+
+.side-banner {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bg);
+  font-weight: 700;
+}
+
+.side-banner.flipped {
+  background: var(--wrong-bg);
+}
+
+.bubble {
+  padding: 14px 16px;
+  border-radius: 18px;
+  line-height: 1.5;
+}
+
+.bubble.you {
+  background: var(--bg);
+  margin-right: 24px;
+}
+
+.bubble.opponent {
+  border: 2px solid var(--border);
+  margin-left: 24px;
+}
+
+.coach {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--right-bg);
+}
+
+.coach p {
+  margin: 4px 0;
+  line-height: 1.4;
+}
+
+.debate-done h2 {
+  margin: 0;
 }

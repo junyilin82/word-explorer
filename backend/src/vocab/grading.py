@@ -37,6 +37,35 @@ class GradingUnavailableError(Exception):
     pass
 
 
+def ask_gemini[Reply: BaseModel](
+    client: genai.Client,
+    model: str,
+    system_instruction: str,
+    prompt: str,
+    reply_type: type[Reply],
+) -> Reply:
+    """One structured Gemini call; any failure means "try again later"."""
+    try:
+        interaction = client.interactions.create(
+            model=model,
+            system_instruction=system_instruction,
+            input=prompt,
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": reply_type.model_json_schema(),
+            },
+            # Don't keep the child's writing on Google's servers.
+            store=False,
+        )
+        return reply_type.model_validate_json(interaction.output_text)
+    except Exception as e:
+        # The SDK raises from several private error hierarchies (HTTP, billing,
+        # parsing); to the app they all mean "try again later".
+        logger.exception("Gemini call failed")
+        raise GradingUnavailableError from e
+
+
 class Grader(Protocol):
     def grade(self, prompt: str, rubric: str, response: str) -> Grade: ...
 
@@ -47,26 +76,10 @@ class GeminiGrader:
         self._model = model
 
     def grade(self, prompt: str, rubric: str, response: str) -> Grade:
-        try:
-            interaction = self._client.interactions.create(
-                model=self._model,
-                system_instruction=_SYSTEM_INSTRUCTION,
-                input=(
-                    f"Question: {prompt}\n"
-                    f"Grading notes: {rubric}\n"
-                    f"<answer>{response}</answer>"
-                ),
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": Grade.model_json_schema(),
-                },
-                # Don't keep the child's writing on Google's servers.
-                store=False,
-            )
-            return Grade.model_validate_json(interaction.output_text)
-        except Exception as e:
-            # The SDK raises from several private error hierarchies (HTTP, billing,
-            # parsing); to the app they all mean "try again later".
-            logger.exception("Gemini grading failed")
-            raise GradingUnavailableError from e
+        return ask_gemini(
+            self._client,
+            self._model,
+            _SYSTEM_INSTRUCTION,
+            f"Question: {prompt}\nGrading notes: {rubric}\n<answer>{response}</answer>",
+            Grade,
+        )

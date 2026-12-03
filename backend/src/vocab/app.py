@@ -14,7 +14,10 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from google import genai
 from pydantic import BaseModel, Field
 
-from vocab import badges, lessons, progress, reports, weekly
+from vocab import badges, debates, lessons, progress, reports, weekly
+from vocab.debate_bank import Side, Stage, load_debate_bank
+from vocab.debate_coach import Coach, GeminiCoach
+from vocab.debate_store import Debate, DebateStore, Turn
 from vocab.grading import GeminiGrader, Grader, GradingUnavailableError
 from vocab.store import Session, Store, StoredQuestion, migrate
 from vocab.words import Word, load_word_bank
@@ -168,6 +171,70 @@ class SpellingAccuracyView(BaseModel):
     correct: int
 
 
+class SkillView(BaseModel):
+    name: str
+    explanation: str
+    example: str
+    check_prompt: str
+    check_options: list[str]
+    # Revealed only after the warm-up is answered.
+    check_answer: int | None
+
+
+class TurnView(BaseModel):
+    stage: str
+    level: str
+    argument: str
+    score: int
+    did_well: str
+    improve: str
+    tip: str
+    opponent_reply: str | None
+    vocab_words: list[str]
+
+
+class DebateView(BaseModel):
+    id: int
+    day: str
+    motion: str
+    skill: SkillView
+    warmup_choice: int | None
+    warmup_correct: bool | None
+    believed_side: Side | None
+    side: Side | None
+    stage: Stage
+    # What to write for the current turn, when it's a writing turn.
+    prompt: str | None
+    level: str | None
+    turns: list[TurnView]
+    completed: bool
+    streak: int
+    # Words that earn bonus XP when used in an argument.
+    week_words: list[str]
+
+
+class DebateSummaryView(BaseModel):
+    day: str
+    motion: str
+    believed_side: Side | None
+    side: Side | None
+    turns: list[TurnView]
+
+
+class WarmupRequest(BaseModel):
+    choice: int
+
+
+class SideRequest(BaseModel):
+    believed: Side
+
+
+class ArgueRequest(BaseModel):
+    stage: Stage
+    # The cap bounds what one turn can cost in AI tokens.
+    argument: str = Field(min_length=1, max_length=800)
+
+
 class ParentSummary(BaseModel):
     grade: int
     spelling: SpellingAccuracyView
@@ -176,6 +243,7 @@ class ParentSummary(BaseModel):
     tests: list[TestResultView]
     struggling_words: list[WordAccuracyView]
     written_answers: list[WrittenAnswerView]
+    debates: list[DebateSummaryView]
 
 
 class GradeRequest(BaseModel):
@@ -185,23 +253,34 @@ class GradeRequest(BaseModel):
 def create_app(
     db_path: Path,
     grader: Grader,
+    coach: Coach,
     parent_pin: str | None = None,
     clock: Callable[[], datetime] = datetime.now,
 ) -> FastAPI:
     app = FastAPI(title="Word Explorer")
     bank = load_word_bank()
+    debate_bank = load_debate_bank()
     with closing(sqlite3.connect(db_path)) as conn:
         migrate(conn)
 
-    def get_store() -> Iterator[Store]:
+    def get_conn() -> Iterator[sqlite3.Connection]:
         # Sync dependencies and endpoints may run on different threadpool threads.
         conn = sqlite3.connect(db_path, check_same_thread=False)
         try:
-            yield Store(conn)
+            yield conn
         finally:
             conn.close()
 
+    ConnDep = Annotated[sqlite3.Connection, Depends(get_conn)]
+
+    def get_store(conn: ConnDep) -> Store:
+        return Store(conn)
+
+    def get_debates(conn: ConnDep) -> DebateStore:
+        return DebateStore(conn)
+
     StoreDep = Annotated[Store, Depends(get_store)]
+    DebatesDep = Annotated[DebateStore, Depends(get_debates)]
 
     def require_parent(x_parent_pin: Annotated[str | None, Header()] = None) -> None:
         if parent_pin is None:
@@ -260,12 +339,14 @@ def create_app(
             )
         return _question_view(answered)
 
-    def progress_of(store: Store) -> ProgressResponse:
+    def progress_of(store: Store, debate_store: DebateStore) -> ProgressResponse:
         return ProgressResponse(
             xp=progress.xp(
                 store.app_graded_correct_count(),
                 store.written_score_total(),
                 store.blitz_best_total(),
+                debate_store.points(),
+                debate_store.vocab_word_count(),
             ),
             streak=progress.streak(store.completed_lesson_days(), clock().date()),
             words_learned=len(store.learned_words()),
@@ -273,11 +354,11 @@ def create_app(
         )
 
     @app.get("/api/progress")
-    def get_progress(store: StoreDep) -> ProgressResponse:
-        return progress_of(store)
+    def get_progress(store: StoreDep, debate_store: DebatesDep) -> ProgressResponse:
+        return progress_of(store, debate_store)
 
     @app.get("/api/collection")
-    def collection(store: StoreDep) -> CollectionResponse:
+    def collection(store: StoreDep, debate_store: DebatesDep) -> CollectionResponse:
         words = [bank.get(w) for w in store.learned_words()]
         return CollectionResponse(
             words=[
@@ -285,18 +366,19 @@ def create_app(
                 for w in words
             ],
             badges=[
-                BadgeView(**vars(b)) for b in badges.badges(reports.badge_stats(store))
+                BadgeView(**vars(b))
+                for b in badges.badges(reports.badge_stats(store, debate_store))
             ],
         )
 
     @app.get("/api/parent/summary", dependencies=[ParentDep])
-    def parent_summary(store: StoreDep) -> ParentSummary:
+    def parent_summary(store: StoreDep, debate_store: DebatesDep) -> ParentSummary:
         attempts, correct = store.spelling_accuracy()
         return ParentSummary(
             grade=weekly.current_grade(store),
             spelling=SpellingAccuracyView(attempts=attempts, correct=correct),
             available_grades=bank.grades,
-            progress=progress_of(store),
+            progress=progress_of(store, debate_store),
             tests=[
                 TestResultView(
                     week=t.week.isoformat(),
@@ -313,14 +395,27 @@ def create_app(
                 WrittenAnswerView(**{**vars(a), "day": a.day.isoformat()})
                 for a in store.written_answers(limit=30)
             ],
+            debates=[
+                DebateSummaryView(
+                    day=d.day.isoformat(),
+                    motion=debate_bank.topic(d.topic).motion,
+                    believed_side=d.believed_side,
+                    side=d.side,
+                    turns=[_turn_view(t) for t in d.turns],
+                )
+                for d in debate_store.recent(limit=10)
+                if d.turns
+            ],
         )
 
     @app.put("/api/parent/grade", dependencies=[ParentDep])
-    def set_grade(body: GradeRequest, store: StoreDep) -> ProgressResponse:
+    def set_grade(
+        body: GradeRequest, store: StoreDep, debate_store: DebatesDep
+    ) -> ProgressResponse:
         if body.grade not in bank.grades:
             raise HTTPException(422, f"Grade must be one of {bank.grades}")
         store.set_grade(body.grade)
-        return progress_of(store)
+        return progress_of(store, debate_store)
 
     @app.get("/api/week")
     def week(store: StoreDep) -> WeekResponse:
@@ -358,17 +453,95 @@ def create_app(
         now = clock()
         return BlitzResult(best=weekly.record_blitz(store, now.date(), body.score, now))
 
+    def debate_view(
+        store: Store, debate_store: DebateStore, debate: Debate
+    ) -> DebateView:
+        skill = debate_bank.skill(debate.skill)
+        stage = debates.stage(debate)
+        guide = debates.GUIDES.get(stage)
+        return DebateView(
+            id=debate.id,
+            day=debate.day.isoformat(),
+            motion=debate_bank.topic(debate.topic).motion,
+            skill=SkillView(
+                name=skill.name,
+                explanation=skill.explanation,
+                example=skill.example,
+                check_prompt=skill.check_prompt,
+                check_options=list(skill.check_options),
+                check_answer=(
+                    None if debate.warmup_choice is None else skill.check_answer
+                ),
+            ),
+            warmup_choice=debate.warmup_choice,
+            warmup_correct=debate.warmup_correct,
+            believed_side=debate.believed_side,
+            side=debate.side,
+            stage=stage,
+            prompt=guide and guide.prompt,
+            level=guide and guide.level,
+            turns=[_turn_view(t) for t in debate.turns],
+            completed=debate.completed,
+            streak=progress.streak(debate_store.completed_days(), clock().date()),
+            week_words=store.week_words(weekly.week_start(debate.day)),
+        )
+
+    @app.get("/api/debate/today")
+    def todays_debate(store: StoreDep, debate_store: DebatesDep) -> DebateView:
+        debate = debates.todays_debate(
+            store, debate_store, debate_bank, clock().date(), random.Random()
+        )
+        return debate_view(store, debate_store, debate)
+
+    @app.post("/api/debate/{debate_id}/warmup")
+    def debate_warmup(
+        debate_id: int, body: WarmupRequest, store: StoreDep, debate_store: DebatesDep
+    ) -> DebateView:
+        with _http_errors():
+            debate = debates.answer_warmup(
+                debate_store, debate_bank, debate_id, body.choice
+            )
+        return debate_view(store, debate_store, debate)
+
+    @app.post("/api/debate/{debate_id}/side")
+    def debate_side(
+        debate_id: int, body: SideRequest, store: StoreDep, debate_store: DebatesDep
+    ) -> DebateView:
+        with _http_errors():
+            debate = debates.choose_side(debate_store, debate_id, body.believed)
+        return debate_view(store, debate_store, debate)
+
+    @app.post("/api/debate/{debate_id}/argue")
+    def debate_argue(
+        debate_id: int, body: ArgueRequest, store: StoreDep, debate_store: DebatesDep
+    ) -> DebateView:
+        with _http_errors():
+            current = debate_store.get(debate_id)
+            week_words = (
+                store.week_words(weekly.week_start(current.day)) if current else []
+            )
+            debate = debates.argue(
+                debate_store,
+                debate_bank,
+                coach,
+                week_words,
+                debate_id,
+                body.stage,
+                body.argument.strip(),
+                clock(),
+            )
+        return debate_view(store, debate_store, debate)
+
     return app
 
 
 def app_from_env() -> FastAPI:
-    grader = GeminiGrader(
-        genai.Client(api_key=os.environ["GEMINI_API_KEY"]),
-        model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
-    )
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
     return create_app(
         Path(os.environ.get("VOCAB_DB_PATH", "vocab.db")),
-        grader,
+        GeminiGrader(client, model),
+        GeminiCoach(client, model),
         parent_pin=os.environ.get("PARENT_PIN") or None,
     )
 
@@ -385,6 +558,12 @@ def _http_errors() -> Iterator[None]:
         raise HTTPException(422, "Choice out of range") from e
     except lessons.WrongQuestionKindError as e:
         raise HTTPException(422, "Wrong answer type for this question") from e
+    except debates.DebateNotFoundError as e:
+        raise HTTPException(404, "Debate not found") from e
+    except debates.WrongStageError as e:
+        raise HTTPException(409, "That step of the debate is already done") from e
+    except debates.InvalidChoiceError as e:
+        raise HTTPException(422, "Choice out of range") from e
     except GradingUnavailableError as e:
         raise HTTPException(503, "AI feedback is unavailable, try again") from e
 
@@ -424,4 +603,18 @@ def _question_view(stored: StoredQuestion) -> QuestionView:
         can_retry=stored.can_retry,
         finished=stored.finished,
         answer=q.answer if stored.finished else None,
+    )
+
+
+def _turn_view(turn: Turn) -> TurnView:
+    return TurnView(
+        stage=turn.stage,
+        level=debates.GUIDES[turn.stage].level,
+        argument=turn.argument,
+        score=turn.score,
+        did_well=turn.did_well,
+        improve=turn.improve,
+        tip=turn.tip,
+        opponent_reply=turn.opponent_reply,
+        vocab_words=list(turn.vocab_words),
     )

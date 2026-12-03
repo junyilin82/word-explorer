@@ -10,13 +10,15 @@ THU = date(2026, 11, 26)
 
 
 def test_xp_is_ten_per_point() -> None:
-    assert xp(0, 0, 0) == 0
-    assert xp(7, 0, 0) == 70
-    assert xp(7, 3, 0) == 100
+    assert xp(0, 0, 0, 0, 0) == 0
+    assert xp(7, 0, 0, 0, 0) == 70
+    assert xp(7, 3, 0, 0, 0) == 100
+    assert xp(0, 0, 0, 6, 0) == 60
 
 
-def test_blitz_words_are_worth_half() -> None:
-    assert xp(0, 0, 4) == 20
+def test_blitz_and_debate_vocab_words_are_worth_half() -> None:
+    assert xp(0, 0, 4, 0, 0) == 20
+    assert xp(0, 0, 0, 0, 3) == 15
 
 
 def test_streak_is_zero_with_no_completed_days() -> None:

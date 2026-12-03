@@ -2,12 +2,13 @@
 
 from vocab import progress
 from vocab.badges import Stats
+from vocab.debate_store import DebateStore
 from vocab.store import Store, WordAccuracy
 
 STRUGGLING_MIN_ATTEMPTS = 2
 
 
-def badge_stats(store: Store) -> Stats:
+def badge_stats(store: Store, debates: DebateStore) -> Stats:
     lesson_days = store.completed_lesson_days()
     tests = store.test_history()
     return Stats(
@@ -16,6 +17,8 @@ def badge_stats(store: Store) -> Stats:
         words_learned=len(store.learned_words()),
         tests_completed=len(tests),
         perfect_tests=sum(t.score_percent == 100 for t in tests),
+        debates_completed=len(debates.completed_days()),
+        flipped_debates=debates.flipped_count(),
     )
 
 

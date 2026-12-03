@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from vocab.app import create_app
+from vocab.debate_coach import CoachReply, CoachRequest
 from vocab.grading import Grade, GradingUnavailableError
 from vocab.words import load_word_bank
 
@@ -33,6 +34,21 @@ class FakeGrader:
         return self.grade_to_return
 
 
+class FakeCoach:
+    def __init__(self) -> None:
+        self.requests: list[CoachRequest] = []
+
+    def coach(self, request: CoachRequest) -> CoachReply:
+        self.requests.append(request)
+        return CoachReply(
+            score=2,
+            did_well="Clear claim!",
+            improve="Add an example.",
+            tip="Use signposts.",
+            opponent_reply="But think about this...",
+        )
+
+
 PIN = "2468"
 
 
@@ -47,8 +63,17 @@ def grader() -> FakeGrader:
 
 
 @pytest.fixture
-def client(tmp_path: Path, grader: FakeGrader, clock: Clock) -> TestClient:
-    app = create_app(tmp_path / "test.db", grader=grader, parent_pin=PIN, clock=clock)
+def coach() -> FakeCoach:
+    return FakeCoach()
+
+
+@pytest.fixture
+def client(
+    tmp_path: Path, grader: FakeGrader, coach: FakeCoach, clock: Clock
+) -> TestClient:
+    app = create_app(
+        tmp_path / "test.db", grader=grader, coach=coach, parent_pin=PIN, clock=clock
+    )
     return TestClient(app)
 
 
@@ -389,7 +414,7 @@ def test_catch_up_rejects_days_with_nothing_to_catch_up(client: TestClient) -> N
 def test_collection_starts_empty_with_locked_badges(client: TestClient) -> None:
     body = client.get("/api/collection").json()
     assert body["words"] == []
-    assert len(body["badges"]) == 5
+    assert len(body["badges"]) == 7
     assert not any(b["earned"] for b in body["badges"])
 
 
@@ -408,9 +433,9 @@ def test_parent_view_needs_the_pin(client: TestClient) -> None:
 
 
 def test_parent_view_is_off_without_a_configured_pin(
-    tmp_path: Path, grader: FakeGrader
+    tmp_path: Path, grader: FakeGrader, coach: FakeCoach
 ) -> None:
-    client = TestClient(create_app(tmp_path / "nopin.db", grader=grader))
+    client = TestClient(create_app(tmp_path / "nopin.db", grader=grader, coach=coach))
     response = client.get("/api/parent/summary", headers={"X-Parent-Pin": ""})
     assert response.status_code == 503
 
@@ -480,3 +505,105 @@ def test_parent_summary_reports_spelling(client: TestClient) -> None:
     _spell(client, q["id"], q["word"])
     body = client.get("/api/parent/summary", headers={"X-Parent-Pin": PIN}).json()
     assert body["spelling"] == {"attempts": 1, "correct": 1}
+
+
+def _debate_to_turns(client: TestClient, believed: str = "for") -> dict[str, Any]:
+    debate = client.get("/api/debate/today").json()
+    client.post(f"/api/debate/{debate['id']}/warmup", json={"choice": 0})
+    return client.post(
+        f"/api/debate/{debate['id']}/side", json={"believed": believed}
+    ).json()
+
+
+def _argue(client: TestClient, debate: dict[str, Any], argument: str) -> Any:
+    return client.post(
+        f"/api/debate/{debate['id']}/argue",
+        json={"stage": debate["stage"], "argument": argument},
+    )
+
+
+def test_debate_starts_with_the_warmup(client: TestClient) -> None:
+    body = client.get("/api/debate/today").json()
+    assert body["stage"] == "warmup"
+    assert body["motion"].endswith(".")
+    assert body["skill"]["check_answer"] is None
+    assert body["prompt"] is None
+    assert client.get("/api/debate/today").json()["id"] == body["id"]
+
+
+def test_warmup_reveals_answer_then_asks_for_a_side(client: TestClient) -> None:
+    debate = client.get("/api/debate/today").json()
+    body = client.post(f"/api/debate/{debate['id']}/warmup", json={"choice": 0}).json()
+    assert body["stage"] == "side"
+    assert body["skill"]["check_answer"] is not None
+    again = client.post(f"/api/debate/{debate['id']}/warmup", json={"choice": 0})
+    assert again.status_code == 409
+
+
+def test_full_debate_with_feedback_after_each_turn(
+    client: TestClient, coach: FakeCoach
+) -> None:
+    debate = _debate_to_turns(client, believed="against")
+    assert debate["side"] == "for"  # Wednesday is challenge day.
+    assert debate["stage"] == "opening"
+    for stage in ("opening", "rebuttal", "closing", "judge"):
+        assert debate["stage"] == stage
+        assert debate["prompt"]
+        response = _argue(client, debate, f"My {stage}.")
+        assert response.status_code == 200
+        debate = response.json()
+    assert debate["stage"] == "done"
+    assert debate["completed"] is True
+    assert debate["streak"] == 1
+    assert [t["opponent_reply"] is not None for t in debate["turns"]] == [
+        True,
+        True,
+        False,
+        False,
+    ]
+    assert debate["turns"][0]["did_well"] == "Clear claim!"
+    assert [t["level"] for t in debate["turns"]] == [
+        "apply",
+        "analyze",
+        "create",
+        "evaluate",
+    ]
+    assert coach.requests[1].transcript[0] == ("Student (opening)", "My opening.")
+    assert coach.requests[0].student_side == "for"
+
+
+def test_argue_rejects_the_wrong_stage(client: TestClient) -> None:
+    debate = _debate_to_turns(client)
+    response = client.post(
+        f"/api/debate/{debate['id']}/argue",
+        json={"stage": "closing", "argument": "Skipping ahead."},
+    )
+    assert response.status_code == 409
+
+
+def test_debate_vocab_words_earn_bonus_xp(client: TestClient) -> None:
+    words = [w["word"] for w in client.get("/api/today").json()["words"]]
+    debate = _debate_to_turns(client)
+    before = client.get("/api/progress").json()["xp"]
+    turn = _argue(client, debate, f"I think so, and I am {words[0]}.").json()["turns"]
+    assert turn[0]["vocab_words"] == [words[0]]
+    # 10 XP per coach point (2) plus 5 for the vocabulary word.
+    assert client.get("/api/progress").json()["xp"] == before + 25
+
+
+def test_debate_coach_outage_is_503(client: TestClient, coach: FakeCoach) -> None:
+    debate = _debate_to_turns(client)
+
+    def fail(request: CoachRequest) -> CoachReply:
+        raise GradingUnavailableError
+
+    coach.coach = fail  # type: ignore[method-assign]
+    assert _argue(client, debate, "My opening.").status_code == 503
+
+
+def test_parent_summary_shows_debates(client: TestClient) -> None:
+    debate = _debate_to_turns(client)
+    _argue(client, debate, "My opening.")
+    body = client.get("/api/parent/summary", headers={"X-Parent-Pin": PIN}).json()
+    assert len(body["debates"]) == 1
+    assert body["debates"][0]["turns"][0]["argument"] == "My opening."
